@@ -1,7 +1,17 @@
+"""Inspect a local MultiSynDS copy (never committed to git).
+
+Usage: python scripts/inspect_dataset.py [path/to/MultiSynDS]
+"""
+import sys
 from pathlib import Path
 
-# Dataset location
-DATASET_PATH = Path("data/raw/MultiSynDS/MultiSynDS")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# Dataset location: CLI argument, else the default under data/raw/
+DATASET_PATH = (
+    Path(sys.argv[1]) if len(sys.argv) > 1
+    else REPO_ROOT / "data" / "raw" / "MultiSynDS" / "MultiSynDS"
+)
 
 # Folders we want to inspect
 folders = ["en", "es", "nl", "original"]
