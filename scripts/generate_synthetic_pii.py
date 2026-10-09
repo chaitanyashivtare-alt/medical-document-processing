@@ -84,9 +84,33 @@ MEDICATIONS = [
 PROCEDURES = ["Routine blood examination", "Chest X-ray",
               "Electrocardiogram (ECG)", "Ultrasound examination",
               "Blood pressure monitoring", "CT scan", "Urine examination"]
-SYMPTOMS = ["fatigue", "weakness", "persistent cough", "chest discomfort",
-            "headache", "abdominal pain", "shortness of breath", "dizziness",
-            "fever", "nausea"]
+# Keeps synthetic records clinically plausible (demo analytics look sensible).
+DIAGNOSIS_MEDS = {
+    "Hypertension": ["Amlodipine", "Losartan"],
+    "Type 2 Diabetes Mellitus": ["Metformin", "Atorvastatin"],
+    "Acute Bronchitis": ["Azithromycin", "Paracetamol", "Salbutamol inhaler"],
+    "Pneumonia": ["Azithromycin", "Paracetamol"],
+    "Coronary Artery Disease": ["Atorvastatin", "Amlodipine"],
+    "Iron Deficiency Anemia": ["Ferrous sulfate"],
+    "Gastritis": ["Omeprazole"],
+    "Urinary Tract Infection": ["Azithromycin", "Paracetamol"],
+    "Migraine": ["Paracetamol"],
+    "Asthma": ["Salbutamol inhaler"],
+}
+DIAGNOSIS_SYMPTOMS = {
+    "Hypertension": ["headache", "dizziness", "chest discomfort"],
+    "Type 2 Diabetes Mellitus": ["fatigue", "weakness", "dizziness"],
+    "Acute Bronchitis": ["persistent cough", "shortness of breath", "fever"],
+    "Pneumonia": ["fever", "persistent cough", "shortness of breath",
+                  "chest discomfort"],
+    "Coronary Artery Disease": ["chest discomfort", "shortness of breath",
+                                "fatigue"],
+    "Iron Deficiency Anemia": ["fatigue", "weakness", "dizziness"],
+    "Gastritis": ["abdominal pain", "nausea"],
+    "Urinary Tract Infection": ["fever", "abdominal pain", "nausea"],
+    "Migraine": ["headache", "nausea", "dizziness"],
+    "Asthma": ["shortness of breath", "persistent cough"],
+}
 
 # lab name -> (unit, ref_low, ref_high, decimals, abnormal_low, abnormal_high)
 # abnormal range is used when the diagnosis makes the lab "relevant".
@@ -222,8 +246,10 @@ def generate_document(rng: random.Random, index: int, patient: dict) -> tuple[st
 
     diagnosis = rng.choice(list(DIAGNOSES))
     clinical_note = DIAGNOSES[diagnosis][0]
-    symptoms = rng.sample(SYMPTOMS, k=rng.randint(1, 2))
-    meds = rng.sample(MEDICATIONS, k=rng.randint(1, 2))
+    sym_pool = DIAGNOSIS_SYMPTOMS[diagnosis]
+    symptoms = rng.sample(sym_pool, k=min(len(sym_pool), rng.randint(1, 2)))
+    med_pool = [m for m in MEDICATIONS if m[0] in DIAGNOSIS_MEDS[diagnosis]]
+    meds = rng.sample(med_pool, k=min(len(med_pool), rng.randint(1, 2)))
     procedures = rng.sample(PROCEDURES, k=rng.randint(1, 2))
     doctor = rng.choice(DOCTORS)
     hospital = rng.choice(HOSPITALS)
@@ -371,10 +397,15 @@ def generate_dataset(n: int, seed: int, out_dir: Path) -> list[dict]:
     records = []
     for idx, p_idx in enumerate(assignment, start=1):
         text, truth = generate_document(rng, idx, patients[p_idx])
-        (docs_dir / truth["filename"]).write_text(text, encoding="utf-8")
+        # newline="\n": on Windows write_text would emit CRLF and shift the
+        # character offsets recorded in the ground truth.
+        with (docs_dir / truth["filename"]).open(
+                "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
         records.append(truth)
 
-    with (out_dir / "ground_truth.jsonl").open("w", encoding="utf-8") as f:
+    with (out_dir / "ground_truth.jsonl").open(
+            "w", encoding="utf-8", newline="\n") as f:
         for rec in records:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     (out_dir / "metadata.json").write_text(json.dumps({

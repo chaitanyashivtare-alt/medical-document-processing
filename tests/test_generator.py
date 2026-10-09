@@ -5,7 +5,8 @@ from datetime import date
 
 import pytest
 
-from generate_synthetic_pii import calc_age, generate_dataset
+from generate_synthetic_pii import (DIAGNOSIS_MEDS, DIAGNOSIS_SYMPTOMS,
+                                    calc_age, generate_dataset)
 
 
 @pytest.fixture(scope="module")
@@ -118,3 +119,20 @@ def test_repeat_patients_share_mrn_and_name_collisions_exist(dataset):
                     and " " in s["text"])
         names[name] += 1
     assert any(c > 1 for c in names.values())
+
+
+def test_meds_and_symptoms_consistent_with_diagnosis(dataset):
+    _, records = dataset
+    for r in records:
+        e = r["extraction"]
+        dx = e["diagnoses"][0]
+        for m in e["medications"]:
+            assert m["name"] in DIAGNOSIS_MEDS[dx], (dx, m["name"])
+        for s in e["symptoms"]:
+            assert s in DIAGNOSIS_SYMPTOMS[dx], (dx, s)
+
+
+def test_files_use_lf_line_endings(dataset):
+    out, records = dataset
+    raw = (out / "documents" / records[0]["filename"]).read_bytes()
+    assert b"\r" not in raw

@@ -1,17 +1,8 @@
-# Core (Stage 0-2)
-presidio-analyzer>=2.2
-presidio-anonymizer>=2.2
-spacy>=3.7
+# Stage 1 (intake + cleaning). Later stages add their packages when they land,
+# so each stage installs and tests on its own:
+#   Stage 2: presidio-analyzer, presidio-anonymizer, spacy
+#   Stage 5: pandas, openpyxl, reportlab
+#   Stage 6: fastapi, uvicorn, python-multipart
+#   Optional: pyspark (needs Java)
 pdfplumber>=0.11
-
-# Later stages (installed now so the environment is reproducible)
-pandas>=2.0
-openpyxl>=3.1
-reportlab>=4.0
-fastapi>=0.110
-uvicorn[standard]>=0.29
-python-multipart>=0.0.9
 python-dotenv>=1.0
-
-# Optional: Spark batch engine (needs Java 11+)
-# pyspark>=3.5
