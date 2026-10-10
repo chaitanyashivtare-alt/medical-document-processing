@@ -1,0 +1,15 @@
+Chest X-ray|Chest X ray|Chest radiograph
+Electrocardiogram (ECG)|Electrocardiogram|ECG|EKG
+Ultrasound examination|Ultrasound|Ultrasonography
+CT scan|CT
+MRI scan|MRI
+Echocardiography|Echocardiogram
+Endoscopy
+Colonoscopy
+Blood pressure monitoring
+Routine blood examination
+Urine examination|Urinalysis
+Appendectomy
+Angiography
+Biopsy
+Dialysis

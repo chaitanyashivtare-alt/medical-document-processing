@@ -1,0 +1,52 @@
+# One canonical term per line; optional aliases after '|'. Lines starting with # are comments.
+Amlodipine
+Losartan
+Telmisartan
+Atenolol
+Metoprolol
+Enalapril
+Ramipril
+Hydrochlorothiazide|HCTZ
+Furosemide
+Spironolactone
+Metformin
+Glimepiride
+Gliclazide
+Insulin
+Sitagliptin
+Atorvastatin
+Rosuvastatin
+Simvastatin
+Aspirin
+Clopidogrel
+Warfarin
+Azithromycin
+Amoxicillin
+Amoxicillin-Clavulanate
+Ceftriaxone
+Cefixime
+Ciprofloxacin
+Levofloxacin
+Doxycycline
+Metronidazole
+Nitrofurantoin
+Paracetamol|Acetaminophen
+Ibuprofen
+Diclofenac
+Omeprazole
+Pantoprazole
+Ranitidine
+Ondansetron
+Domperidone
+Salbutamol inhaler|Salbutamol
+Budesonide
+Montelukast
+Prednisolone
+Levothyroxine
+Ferrous sulfate
+Folic acid
+Cetirizine
+Sumatriptan
+Propranolol
+Gabapentin
+Sertraline

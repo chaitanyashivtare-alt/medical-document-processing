@@ -1,0 +1,32 @@
+Hypertension|High blood pressure
+Type 2 Diabetes Mellitus|Type 2 Diabetes|T2DM
+Type 1 Diabetes Mellitus|Type 1 Diabetes
+Acute Bronchitis
+Pneumonia
+Coronary Artery Disease|CAD
+Iron Deficiency Anemia
+Gastritis
+Urinary Tract Infection|UTI
+Migraine
+Asthma
+Chronic Obstructive Pulmonary Disease|COPD
+Heart Failure
+Atrial Fibrillation
+Myocardial Infarction
+Stroke
+Hypothyroidism
+Chronic Kidney Disease|CKD
+Dengue Fever|Dengue
+Malaria
+Typhoid Fever|Typhoid
+Tuberculosis
+Gastroenteritis
+Appendicitis
+Cholelithiasis
+Sepsis
+Anemia
+Hyperlipidemia
+Obesity
+Osteoarthritis
+Epilepsy
+Depression

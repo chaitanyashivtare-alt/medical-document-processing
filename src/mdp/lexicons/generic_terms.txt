@@ -1,0 +1,30 @@
+# Section headings and common clinical words that NER models often mis-tag as names/places/organizations.
+Medical Discharge Summary
+Discharge Summary
+Hospital Course
+Presenting Complaint
+Clinical Findings
+Discharge Instructions
+Laboratory Results
+Investigations
+Treatment
+Diagnosis
+Contact Information
+Hospital
+Patient
+Physician
+once daily
+twice daily
+as required
+Date
+Name
+Age
+Gender
+Phone
+Email
+Address
+Admission
+Discharge
+Attending
+Emergency
+Contact

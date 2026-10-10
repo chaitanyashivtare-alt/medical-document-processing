@@ -1,0 +1,14 @@
+fatigue|tiredness
+weakness
+persistent cough|cough
+chest discomfort|chest pain
+headache
+abdominal pain|stomach pain
+shortness of breath|breathlessness|dyspnea
+dizziness
+fever
+nausea
+vomiting
+diarrhea|diarrhoea
+sore throat
+palpitations

@@ -1,0 +1,24 @@
+Hemoglobin|Haemoglobin|Hb
+HbA1c|Glycated Hemoglobin
+Fasting Blood Glucose|Fasting Blood Sugar|FBS
+Random Blood Glucose|Random Blood Sugar|RBS
+Serum Creatinine|Creatinine
+Blood Urea
+Total Cholesterol
+LDL Cholesterol|LDL
+HDL Cholesterol|HDL
+Triglycerides
+WBC Count|WBC|White Blood Cell Count
+RBC Count|RBC
+Platelet Count|Platelets
+C-Reactive Protein|CRP
+Serum Ferritin|Ferritin
+Sodium
+Potassium
+ALT|SGPT
+AST|SGOT
+Bilirubin
+TSH
+Vitamin D
+Hematocrit
+ESR
