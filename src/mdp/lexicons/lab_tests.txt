@@ -1,24 +1,34 @@
-Hemoglobin|Haemoglobin|Hb
-HbA1c|Glycated Hemoglobin
-Fasting Blood Glucose|Fasting Blood Sugar|FBS
+Hemoglobin|Haemoglobin|Hgb|Hb
+HbA1c|Glycated Hemoglobin|A1c
+Fasting Blood Glucose|Fasting Blood Sugar|Fasting Glucose|FBS|FBG
 Random Blood Glucose|Random Blood Sugar|RBS
+Postprandial Blood Glucose|PPBS
 Serum Creatinine|Creatinine
-Blood Urea
-Total Cholesterol
+Blood Urea|Urea|BUN
+Total Cholesterol|Cholesterol
 LDL Cholesterol|LDL
 HDL Cholesterol|HDL
 Triglycerides
-WBC Count|WBC|White Blood Cell Count
+WBC Count|White Blood Cell Count|Total Leucocyte Count|TLC|WBC
 RBC Count|RBC
-Platelet Count|Platelets
+Platelet Count|Platelets|PLT
 C-Reactive Protein|CRP
 Serum Ferritin|Ferritin
-Sodium
-Potassium
+Serum Iron
+Serum Sodium|Sodium
+Serum Potassium|Potassium
+Serum Calcium|Calcium
+Total Bilirubin|Bilirubin
 ALT|SGPT
 AST|SGOT
-Bilirubin
+ALP|Alkaline Phosphatase
+Serum Albumin|Albumin
+Uric Acid
 TSH
+Vitamin B12
 Vitamin D
-Hematocrit
+Hematocrit|PCV|HCT
+MCV
 ESR
+Troponin
+D-dimer

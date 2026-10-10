@@ -1,32 +1,55 @@
-Hypertension|High blood pressure
-Type 2 Diabetes Mellitus|Type 2 Diabetes|T2DM
-Type 1 Diabetes Mellitus|Type 1 Diabetes
+# canonical|alias|alias   (aliases of 3 letters or fewer, or ALL-CAPS, match case-sensitively)
+Hypertension|HTN|High blood pressure|Essential hypertension
+Type 2 Diabetes Mellitus|Type 2 Diabetes|Type II Diabetes Mellitus|T2DM|Diabetes Mellitus Type 2
+Type 1 Diabetes Mellitus|Type 1 Diabetes|Type I Diabetes Mellitus|T1DM
+Diabetes Mellitus (type unspecified)|Diabetes Mellitus|Diabetes|DM
 Acute Bronchitis
-Pneumonia
-Coronary Artery Disease|CAD
-Iron Deficiency Anemia
+Bronchitis
+Pneumonia|Community acquired pneumonia|Lobar pneumonia
+Coronary Artery Disease|CAD|Ischemic heart disease|Ischaemic heart disease
+Iron Deficiency Anemia|Iron Deficiency Anaemia
+Anemia|Anaemia
 Gastritis
+Gastroesophageal Reflux Disease|GERD|Acid reflux
 Urinary Tract Infection|UTI
 Migraine
-Asthma
+Asthma|Bronchial asthma
 Chronic Obstructive Pulmonary Disease|COPD
-Heart Failure
+Heart Failure|Congestive cardiac failure|CCF
 Atrial Fibrillation
-Myocardial Infarction
-Stroke
+Myocardial Infarction|Heart attack
+Stroke|Cerebrovascular accident|CVA
 Hypothyroidism
+Hyperthyroidism
 Chronic Kidney Disease|CKD
+Acute Kidney Injury|AKI
 Dengue Fever|Dengue
 Malaria
-Typhoid Fever|Typhoid
-Tuberculosis
+Typhoid Fever|Typhoid|Enteric fever
+Tuberculosis|TB
 Gastroenteritis
 Appendicitis
-Cholelithiasis
+Cholelithiasis|Gallstones
 Sepsis
-Anemia
-Hyperlipidemia
+Hyperlipidemia|Dyslipidemia|Hypercholesterolemia
 Obesity
 Osteoarthritis
+Rheumatoid Arthritis
 Epilepsy
 Depression
+Anxiety disorder
+Fatty liver disease|Fatty liver
+Hepatitis
+Cellulitis
+Fracture
+Hypoglycemia
+Hyponatremia
+Hypokalemia
+Upper respiratory tract infection|URTI
+Lower respiratory tract infection|LRTI
+Viral fever
+Pulmonary embolism
+Deep vein thrombosis|DVT
+Peptic ulcer disease|Peptic ulcer
+Pancreatitis
+Cirrhosis
