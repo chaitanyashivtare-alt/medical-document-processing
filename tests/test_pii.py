@@ -51,6 +51,13 @@ def test_overlaps_merge_to_union_and_keep_best_label():
     assert [(f.start, f.end, f.entity) for f in out] == [(0, 20, "ADDRESS"), (30, 40, "PHONE_NUMBER")]
 
 
+def test_structured_recognizer_beats_ner_on_a_score_tie():
+    # spaCy called "05/03/2026" a LOCATION at the same score as our date rule
+    fs = [Finding("LOCATION", 0, 10, 0.85, "SpacyRecognizer"),
+          Finding("DATE", 0, 10, 0.85, "DateRecognizer")]
+    assert resolve_overlaps(fs)[0].entity == "DATE"
+
+
 def test_multiline_span_is_split_and_heading_word_dropped():
     text = "Karan Khan\nPatient ID: X"
     out = split_multiline(text, [Finding("PERSON", 0, 18, 0.85, "SpacyRecognizer")])

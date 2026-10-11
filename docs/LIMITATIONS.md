@@ -49,3 +49,17 @@ tool, **not** a medical device, and it makes **no diagnostic or treatment recomm
 Extracted fields are statements found in the document, shown with their source. A missing value
 stays `null`; nothing is inferred or filled in. Separate documents are not assumed to belong to
 the same patient unless an exact record-number match says so.
+
+## Stage 3: clinical extraction
+
+- Rule + lexicon based: it only finds terms present in `src/mdp/lexicons/`. Unlisted
+  diseases, drugs, tests and spelling variants are missed (recall, not precision, is the weak side).
+- Negation/uncertainty uses short-window cue rules; complex sentences ("no evidence of
+  fever or cough, but chest pain present") can be mis-scoped. Check `negated_mentions`.
+- Section detection depends on recognisable headings; free text without headings falls
+  back to scanning only the header area and may miss findings.
+- Lab units are normalised for common formats only; unusual units (e.g. `/cumm`) may stay null.
+- Age 90+ and removed dates are intentionally absent. With `redact` dates, length of stay is unknown.
+- Scores on synthetic data are optimistic; the generator and extractor share an author.
+  Real notes (abbreviations, typos, scanned text) will score lower.
+- Output is extracted statements from the document, not a diagnosis or clinical advice.

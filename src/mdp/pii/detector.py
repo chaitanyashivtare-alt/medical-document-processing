@@ -152,7 +152,10 @@ def resolve_overlaps(findings: list[Finding]) -> list[Finding]:
 
 
 def _merge(cluster: list[Finding]) -> Finding:
-    best = max(cluster, key=lambda x: (x.score, x.length))
+    # Structured recognizers (labels, patterns, gazetteers) outrank the generic NER
+    # model: spaCy tags "05/03/2026" as LOCATION at the same score as our date rule.
+    structured = [c for c in cluster if c.source != "SpacyRecognizer"]
+    best = max(structured or cluster, key=lambda x: (x.score, x.length))
     return Finding(best.entity, min(c.start for c in cluster),
                    max(c.end for c in cluster), best.score, best.source)
 
