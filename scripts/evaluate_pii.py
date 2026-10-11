@@ -143,20 +143,20 @@ def print_report(base, cust, policy):
     print("=" * 78)
     print(f"PII EVALUATION  ({cust['documents']} synthetic documents, date policy: {policy})")
     print("=" * 78)
-    print(f"{'Identifier type':<24}{'planted':>8} | {'baseline':^19} | {'custom pipeline':^19}")
-    print(f"{'':<24}{'':>8} | {'detected':>9}{'leaked':>10} | {'detected':>9}{'leaked':>10}")
-    print("-" * 78)
-    tb = tc = lb = lc = tot = 0
+    print(f"{'Identifier type':<24}{'planted':>8} | {'baseline':^19} | {'custom pipeline':^30}")
+    print(f"{'':<24}{'':>8} | {'detected':>9}{'leaked':>10} | {'detected':>9}{'leaked':>10}{'right label':>11}")
+    print("-" * 89)
+    tb = tc = lb = lc = tot = tl = 0
     for t in sorted(cust["per_type"]):
         b, c = base["per_type"][t], cust["per_type"][t]
         n = c["total"]
         tot += n
-        tb += b["detected"]; tc += c["detected"]; lb += b["leaked"]; lc += c["leaked"]
+        tb += b["detected"]; tc += c["detected"]; lb += b["leaked"]; lc += c["leaked"]; tl += c["label_ok"]
         print(f"{t:<24}{n:>8} | {pct(b['detected'], n):>9}{pct(b['leaked'], n):>10} |"
-              f" {pct(c['detected'], n):>8}{pct(c['leaked'], n):>10}")
-    print("-" * 78)
+              f" {pct(c['detected'], n):>8}{pct(c['leaked'], n):>10}{pct(c['label_ok'], n):>11}")
+    print("-" * 89)
     print(f"{'ALL':<24}{tot:>8} | {pct(tb, tot):>9}{pct(lb, tot):>10} |"
-          f" {pct(tc, tot):>8}{pct(lc, tot):>10}")
+          f" {pct(tc, tot):>8}{pct(lc, tot):>10}{pct(tl, tot):>11}")
     print()
     for r in (base, cust):
         print(f"[{r['system']}] precision {100 * r['precision']:.1f}% "

@@ -2,6 +2,7 @@
 
     python -m mdp.cli ingest    --input data/synthetic/documents
     python -m mdp.cli anonymize --input data/synthetic/documents --out data/output/anonymized
+    python -m mdp.cli extract   --input data/synthetic/documents --out data/output/extracted
 
 Output is ASCII-only so it renders on any Windows console. Document text is
 never printed.
@@ -120,6 +121,52 @@ def _anonymize(args: argparse.Namespace) -> int:
     return 0
 
 
+def _extract(args: argparse.Namespace) -> int:
+    _load_env()
+    batch = _load_batch(Path(args.input))
+    if batch is None:
+        print(f"ERROR: input path not found: {args.input}", file=sys.stderr)
+        return 2
+    if not batch.documents:
+        _print_ingest(batch, "INGESTION SUMMARY")
+        print("\nNothing to extract.")
+        return 1
+    from .pii import Deidentifier
+    from .pipeline import extract_batch
+
+    try:
+        deid = Deidentifier(date_policy=args.date_policy, ner_hints=not args.no_ner_hints)
+    except RuntimeError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 3
+    s = extract_batch(batch, deid, args.out, anonymized_dir=args.anonymized_out or None)
+    print("=" * 60)
+    print("EXTRACTION SUMMARY (Stage 3)")
+    print("=" * 60)
+    print(f"Documents extracted  : {s['documents_extracted']}")
+    print(f"Failed at intake     : {s['failed_at_intake']}")
+    print(f"Flagged for review   : {s['residual_flagged_review']}")
+    for k, v in s["items_extracted"].items():
+        print(f"    {k:<24}{v}")
+    print("Missing fields       : " + (", ".join(f"{k}={v}" for k, v in s["missing_fields"].items()) or "-"))
+    print(f"JSON files in        : {s['output_dir']}")
+    print("\nExtracted statements are not diagnoses; missing values stay null.")
+    if args.report:
+        _write_json(args.report, s)
+    return 0
+
+
+def _init_env(args: argparse.Namespace) -> int:
+    import secrets
+    path = Path(args.path)
+    if path.exists() and not args.force:
+        print(f"{path} already exists; use --force to replace it.", file=sys.stderr)
+        return 1
+    path.write_text(f"MDP_PSEUDONYM_KEY={secrets.token_hex(32)}\n", encoding="utf-8", newline="\n")
+    print(f"Wrote {path} with a new random MDP_PSEUDONYM_KEY (keep it secret, never commit it).")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mdp", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -142,6 +189,21 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--write-id-map", action="store_true",
                    help="also write document_id -> original file name (SENSITIVE)")
     a.set_defaults(func=_anonymize)
+
+    e = sub.add_parser("extract", help="ingest, anonymize, then extract clinical facts to JSON")
+    e.add_argument("--input", required=True, help="file or folder (.txt / digital .pdf)")
+    e.add_argument("--out", default="data/output/extracted", help="folder for per-document JSON")
+    e.add_argument("--anonymized-out", default="", help="optionally also write redacted text here")
+    e.add_argument("--report", default="data/output/extraction_report.json",
+                   help="counts-only JSON report ('' to skip)")
+    e.add_argument("--date-policy", choices=["redact", "shift"], default="redact")
+    e.add_argument("--no-ner-hints", action="store_true")
+    e.set_defaults(func=_extract)
+
+    i = sub.add_parser("init-env", help="create .env with a random MDP_PSEUDONYM_KEY")
+    i.add_argument("--path", default=".env")
+    i.add_argument("--force", action="store_true")
+    i.set_defaults(func=_init_env)
 
     args = parser.parse_args(argv)
     return args.func(args)

@@ -1,15 +1,21 @@
-Chest X-ray|Chest X ray|Chest radiograph
+Chest X-ray|Chest X ray|Chest radiograph|CXR
 Electrocardiogram (ECG)|Electrocardiogram|ECG|EKG
-Ultrasound examination|Ultrasound|Ultrasonography
-CT scan|CT
+Ultrasound examination|Ultrasound|Ultrasonography|USG|Sonography
+CT scan|CT|Computed tomography
 MRI scan|MRI
-Echocardiography|Echocardiogram
-Endoscopy
+Echocardiography|Echocardiogram|2D Echo
+Upper GI endoscopy|Endoscopy
 Colonoscopy
-Blood pressure monitoring
+Blood pressure monitoring|BP monitoring
 Routine blood examination
-Urine examination|Urinalysis
+Complete Blood Count|CBC
+Urine examination|Urinalysis|Urine routine
 Appendectomy
-Angiography
+Angiography|Angiogram
+Coronary angioplasty|PTCA
 Biopsy
 Dialysis
+Blood transfusion
+Nebulization|Nebulisation
+Lumbar puncture
+Cesarean section|Caesarean section|LSCS

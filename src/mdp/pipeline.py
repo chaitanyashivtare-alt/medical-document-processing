@@ -59,3 +59,43 @@ def deidentify_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path
         path.write_text(json.dumps(id_map, indent=2), encoding="utf-8")
         report["summary"]["id_map"] = str(path)
     return report
+
+
+def extract_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *,
+                  anonymized_dir: str | Path | None = None) -> dict:
+    """Stage 3: ingest -> de-identify -> extract. Extraction runs on the
+    ANONYMIZED text only, so the JSON never sees raw identifiers.
+
+    Writes <out_dir>/<document_id>.json (and, optionally, the redacted text).
+    Returns counts only."""
+    from .extraction import ClinicalExtractor
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    if anonymized_dir:
+        Path(anonymized_dir).mkdir(parents=True, exist_ok=True)
+    extractor = ClinicalExtractor()
+    missing: Counter = Counter()
+    counts: Counter = Counter()
+    review = 0
+    n = 0
+    for doc in batch.documents:
+        res = deid.run(doc.text, shift_seed=doc.document_id)
+        if res.residual.status == "review":
+            review += 1
+        if anonymized_dir:
+            (Path(anonymized_dir) / f"{doc.document_id}.txt").write_text(
+                res.text, encoding="utf-8", newline="\n")
+        rec = extractor.extract(res.text, document_id=doc.document_id,
+                                dates_shifted=deid.date_policy == "shift")
+        rec["privacy"] = {"deidentified": True, "date_policy": deid.date_policy,
+                          "residual_check": res.residual.status}
+        (out / f"{doc.document_id}.json").write_text(
+            json.dumps(rec, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
+        missing.update(rec["missing_fields"])
+        for k in ("diagnoses", "symptoms", "procedures", "medications", "lab_results"):
+            counts[k] += len(rec[k])
+        n += 1
+    return {"documents_extracted": n, "failed_at_intake": len(batch.failures),
+            "residual_flagged_review": review, "items_extracted": dict(counts),
+            "missing_fields": dict(sorted(missing.items())), "output_dir": str(out)}

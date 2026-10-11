@@ -97,6 +97,23 @@ def shift_date_text(text: str, days: int) -> str | None:
     return None
 
 
+def parse_date_text(text: str) -> date | None:
+    """Parse a date string in any format the detector recognises (day-first)."""
+    text = text.strip().rstrip(".,;")
+    try:
+        if m := _ISO.fullmatch(text):
+            return date(int(m[1]), int(m[2]), int(m[3]))
+        if m := _NUMERIC.fullmatch(text):
+            return date(_year(m[4]), int(m[3]), int(m[1]))
+        if m := _DMY_NAME.fullmatch(text):
+            return date(_year(m[4]), _MONTH_INDEX[m[3][:3].lower()], int(m[1]))
+        if m := _MDY_NAME.fullmatch(text):
+            return date(int(m[3]), _MONTH_INDEX[m[1][:3].lower()], int(m[2]))
+    except (ValueError, KeyError):
+        return None
+    return None
+
+
 class _PersonNumbering:
     """[PERSON_n] numbering: same full name -> same number; a later lone
     first/last name reuses the number of the full name it belongs to."""

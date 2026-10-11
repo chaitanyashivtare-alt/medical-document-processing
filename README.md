@@ -14,8 +14,8 @@ de-identified patient records, analytics and reports.
 |---|---|---|
 | 0 | Repo hygiene, synthetic data with ground-truth labels | done |
 | 1 | Intake (TXT / digital PDF), text extraction, cleaning, validation | done |
-| 2 | PII detection (Presidio + custom recognizers), anonymization, evaluation | **done** |
-| 3 | Clinical information extraction | next |
+| 2 | PII detection (Presidio + custom recognizers), anonymization, evaluation | done |
+| 3 | Clinical information extraction (rules + lexicons, negation-aware) | **done** |
 | 4 | Pseudonymous patient records (JSON) | planned |
 | 5 | Analytics, CSV / Excel reports | planned |
 | 6 | FastAPI service + web interface with role-based views | planned |
@@ -42,7 +42,7 @@ python -m spacy download en_core_web_lg
 python -m pytest -q
 ```
 
-Expected: `71 passed`. Without the spaCy model the Stage 2 tests are skipped
+Expected: `87 passed`. Without the spaCy model the Stage 2 tests are skipped
 instead of failing. If `pip install` fails on spaCy or Presidio under Python 3.13,
 recreate the environment with Python 3.12: `py -3.12 -m venv .venv`.
 
@@ -76,6 +76,20 @@ python -m mdp.cli anonymize --input data\synthetic\documents --out data\output\a
 python scripts\evaluate_pii.py
 ```
 
+# 5. Stage 3: anonymize, then extract clinical facts to one JSON per document
+python -m mdp.cli extract --input data\synthetic\documents --out data\output\extracted
+python -m mdp.cli extract --input data\synthetic\documents --out data\output\extracted_shift --date-policy shift
+python scripts\evaluate_extraction.py
+```
+
+`--date-policy shift` needs a secret; create `.env` automatically with
+`python -m mdp.cli init-env`. With the default `redact` policy admission/discharge dates are
+removed before extraction, so they are reported as missing (never guessed).
+
+```powershell
+# (nothing more to run here)
+```
+
 Look at a result: open any file in `data\output\anonymized\` in VS Code, and
 `data\output\deid_report.json` (counts and statuses only: no text, no values).
 
@@ -106,16 +120,29 @@ formats (`tests/data/`): 38 of 39 identifiers removed on the first untuned run.
 5. A residual check re-scans the output (identifier patterns, leftover name tokens,
    NER hints) and marks each document `clean` or `review`. It reports counts only.
 
+## How extraction works (Stage 3)
+
+Runs on the **anonymized** text only. Rules and the term lists in `src/mdp/lexicons/`:
+sections are found by heading; every mention gets a context (negated, uncertain,
+historical, family). Only affirmed or uncertain (labelled `uncertain`) mentions in the
+right sections become findings; negated ones go to `negated_mentions`; allergies,
+family history and advice never produce diagnoses or medications. Labs keep value,
+unit, comparator and stated reference range (`within_stated_range` only if a range was
+printed). Age/gender only if written. Absent values are `null` and listed in
+`missing_fields`. Results on synthetic data are optimistic (same author as the
+generator); see limitations.
+
 ## Layout
 
 ```
 src/mdp/intake/      loader, PDF reader, error codes
 src/mdp/cleaning/    deterministic text cleaner
 src/mdp/pii/         recognizers, detector, anonymizer, residual check
-src/mdp/lexicons/    clinical term lists (allow-list now, extraction in Stage 3)
+src/mdp/extraction/  sections, negation context, medications, labs, extractor
+src/mdp/lexicons/    clinical term lists (allow-list and extraction)
 src/mdp/ingestion.py intake + cleaning, per-file error isolation
 src/mdp/pipeline.py  batch anonymization
-src/mdp/cli.py       command line (ingest, anonymize)
+src/mdp/cli.py       command line (ingest, anonymize, extract, init-env)
 scripts/             generators, evaluation, dataset inspector
 tests/               pytest suite (+ tests/data hand-written cases)
 docs/                limitations
