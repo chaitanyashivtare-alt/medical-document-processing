@@ -156,6 +156,41 @@ def _extract(args: argparse.Namespace) -> int:
     return 0
 
 
+def _records(args: argparse.Namespace) -> int:
+    _load_env()
+    batch = _load_batch(Path(args.input))
+    if batch is None:
+        print(f"ERROR: input path not found: {args.input}", file=sys.stderr)
+        return 2
+    if not batch.documents:
+        _print_ingest(batch, "INGESTION SUMMARY")
+        print("\nNothing to process.")
+        return 1
+    from .pii import Deidentifier
+    from .pipeline import build_records_batch
+
+    try:
+        deid = Deidentifier(date_policy=args.date_policy, ner_hints=not args.no_ner_hints)
+        s = build_records_batch(batch, deid, args.out)
+    except RuntimeError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 3
+    print("=" * 60)
+    print("PATIENT RECORDS SUMMARY (Stage 4)")
+    print("=" * 60)
+    print(f"Documents processed        : {s['documents']}")
+    print(f"Failed at intake           : {s['failed_at_intake']}")
+    print(f"Patient records written    : {s['patient_records']}")
+    print(f"  linked by exact MRN      : {s['records_linked_by_mrn']}")
+    print(f"  with 2+ documents        : {s['records_with_multiple_documents']}")
+    print(f"Documents left unlinked    : {s['documents_not_linked']} (no reliable MRN)")
+    print(f"Records with warnings      : {s['records_with_warnings']}")
+    print(f"JSON files in              : {s['output_dir']}")
+    if args.report:
+        _write_json(args.report, s)
+    return 0
+
+
 def _init_env(args: argparse.Namespace) -> int:
     import secrets
     path = Path(args.path)
@@ -199,6 +234,15 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--date-policy", choices=["redact", "shift"], default="redact")
     e.add_argument("--no-ner-hints", action="store_true")
     e.set_defaults(func=_extract)
+
+    r = sub.add_parser("records", help="build one pseudonymous JSON record per patient (needs .env key)")
+    r.add_argument("--input", required=True, help="file or folder (.txt / digital .pdf)")
+    r.add_argument("--out", default="data/output/patients", help="folder for per-patient JSON")
+    r.add_argument("--report", default="data/output/records_report.json")
+    r.add_argument("--date-policy", choices=["redact", "shift"], default="shift",
+                   help="default 'shift' keeps intervals between a patient's documents")
+    r.add_argument("--no-ner-hints", action="store_true")
+    r.set_defaults(func=_records)
 
     i = sub.add_parser("init-env", help="create .env with a random MDP_PSEUDONYM_KEY")
     i.add_argument("--path", default=".env")

@@ -63,3 +63,13 @@ the same patient unless an exact record-number match says so.
 - Scores on synthetic data are optimistic; the generator and extractor share an author.
   Real notes (abbreviations, typos, scanned text) will score lower.
 - Output is extracted statements from the document, not a diagnosis or clinical advice.
+
+## Stage 4: patient records
+
+- Linking relies on the MRN being detected. A missed or mistyped MRN splits one patient
+  into two records; this is deliberate (a wrong merge is worse than a split).
+- A patient who has different MRNs at different hospitals is not linked.
+- The pseudonym is only as private as `MDP_PSEUDONYM_KEY`: anyone with the key and a list of
+  MRNs can recompute IDs. Keep `.env` out of git and shared drives. Losing or changing the key
+  changes every ID.
+- Ages are listed per document, not merged, and no values are averaged or reconciled.

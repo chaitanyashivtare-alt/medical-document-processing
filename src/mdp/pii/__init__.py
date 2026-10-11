@@ -53,10 +53,14 @@ class Deidentifier:
         analyzer = build_analyzer(model)
         self.detector = Detector(analyzer, score_threshold=score_threshold)
 
-    def run(self, text: str, *, shift_seed: str | None = None) -> DeidResult:
+    def run(self, text: str, *, shift_seed=None) -> DeidResult:
+        """`shift_seed` may be a string or a callable (text, findings) -> str, so the
+        date offset can depend on a patient pseudonym found during detection."""
         findings = self.detector.detect(text)
         shift_days = None
         if self.date_policy == "shift":
+            if callable(shift_seed):
+                shift_seed = shift_seed(text, findings)
             seed = shift_seed or hashlib.sha256(text.encode()).hexdigest()
             shift_days = shift_offset_days(seed, self.key)
         redacted = anonymize(text, findings, date_policy=self.date_policy,

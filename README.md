@@ -15,8 +15,8 @@ de-identified patient records, analytics and reports.
 | 0 | Repo hygiene, synthetic data with ground-truth labels | done |
 | 1 | Intake (TXT / digital PDF), text extraction, cleaning, validation | done |
 | 2 | PII detection (Presidio + custom recognizers), anonymization, evaluation | done |
-| 3 | Clinical information extraction (rules + lexicons, negation-aware) | **done** |
-| 4 | Pseudonymous patient records (JSON) | planned |
+| 3 | Clinical information extraction (rules + lexicons, negation-aware) | done |
+| 4 | Pseudonymous patient records (JSON) | **done** |
 | 5 | Analytics, CSV / Excel reports | planned |
 | 6 | FastAPI service + web interface with role-based views | planned |
 | 7 | Optional Spark engine, PDF report, final docs | planned |
@@ -42,7 +42,7 @@ python -m spacy download en_core_web_lg
 python -m pytest -q
 ```
 
-Expected: `87 passed`. Without the spaCy model the Stage 2 tests are skipped
+Expected: `99 passed`. Without the spaCy model the Stage 2 tests are skipped
 instead of failing. If `pip install` fails on spaCy or Presidio under Python 3.13,
 recreate the environment with Python 3.12: `py -3.12 -m venv .venv`.
 
@@ -120,6 +120,21 @@ formats (`tests/data/`): 38 of 39 identifiers removed on the first untuned run.
 5. A residual check re-scans the output (identifier patterns, leftover name tokens,
    NER hints) and marks each document `clean` or `review`. It reports counts only.
 
+## Patient records (Stage 4)
+
+```powershell
+python -m mdp.cli init-env        # once: creates .env with a random secret key
+python -m mdp.cli records --input data\synthetic\documents --out data\output\patients
+```
+
+One JSON per patient (`PT-XXXXXXXXXXXX`). The ID is an HMAC of the medical record number,
+so it is stable but cannot be reversed without your secret key. Documents are linked
+**only** on an exact MRN match; names, ages and diagnoses are never used. Documents with
+no MRN, or conflicting MRNs, stay separate (`PTU-...`, `linked_by: none`). Findings keep
+the documents they came from, lab results stay a per-document timeline, and conflicts
+(e.g. different genders) are reported as warnings, never resolved. With date shifting
+(default here) a patient's documents share one offset, so intervals between visits survive.
+
 ## How extraction works (Stage 3)
 
 Runs on the **anonymized** text only. Rules and the term lists in `src/mdp/lexicons/`:
@@ -138,11 +153,12 @@ generator); see limitations.
 src/mdp/intake/      loader, PDF reader, error codes
 src/mdp/cleaning/    deterministic text cleaner
 src/mdp/pii/         recognizers, detector, anonymizer, residual check
+src/mdp/records/     pseudonymous patient IDs, per-patient record builder
 src/mdp/extraction/  sections, negation context, medications, labs, extractor
 src/mdp/lexicons/    clinical term lists (allow-list and extraction)
 src/mdp/ingestion.py intake + cleaning, per-file error isolation
 src/mdp/pipeline.py  batch anonymization
-src/mdp/cli.py       command line (ingest, anonymize, extract, init-env)
+src/mdp/cli.py       command line (ingest, anonymize, extract, records, init-env)
 scripts/             generators, evaluation, dataset inspector
 tests/               pytest suite (+ tests/data hand-written cases)
 docs/                limitations

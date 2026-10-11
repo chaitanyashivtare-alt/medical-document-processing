@@ -99,3 +99,47 @@ def extract_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *
     return {"documents_extracted": n, "failed_at_intake": len(batch.failures),
             "residual_flagged_review": review, "items_extracted": dict(counts),
             "missing_fields": dict(sorted(missing.items())), "output_dir": str(out)}
+
+
+def build_records_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *,
+                        key: str | None = None) -> dict:
+    """Stage 4: ingest -> de-identify -> extract -> one pseudonymous JSON per patient.
+
+    The patient ID comes from the original text's MRN (in memory only). When the MRN is
+    known it also seeds the date shift, so dates stay consistent across a patient's documents.
+    """
+    from .extraction import ClinicalExtractor
+    from .records import build_patient_records, derive_linkage
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    extractor = ClinicalExtractor()
+    items: list[dict] = []
+    for doc in batch.documents:
+        link_box: dict = {}
+
+        def seed(text, findings, _doc=doc, _box=link_box):
+            _box["link"] = derive_linkage(text, findings, _doc.document_id, key=key)
+            return _box["link"].patient_id
+
+        res = deid.run(doc.text, shift_seed=seed)
+        link = link_box["link"]
+        rec = extractor.extract(res.text, document_id=doc.document_id,
+                                dates_shifted=deid.date_policy == "shift")
+        rec["privacy"] = {"deidentified": True, "date_policy": deid.date_policy,
+                          "residual_check": res.residual.status}
+        items.append({"document_id": doc.document_id, "patient_id": link.patient_id,
+                      "linked_by": link.linked_by, "link_warning": link.warning,
+                      "extraction": rec, "privacy": rec["privacy"]})
+    records = build_patient_records(items)
+    for rec in records:
+        (out / f"{rec['patient_id']}.json").write_text(
+            json.dumps(rec, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
+    linked = [r for r in records if r["linked_by"] == "mrn_exact"]
+    return {"documents": len(items), "failed_at_intake": len(batch.failures),
+            "patient_records": len(records),
+            "records_linked_by_mrn": len(linked),
+            "records_with_multiple_documents": sum(1 for r in records if r["document_count"] > 1),
+            "documents_not_linked": sum(1 for r in records if r["linked_by"] == "none" for _ in r["document_ids"]),
+            "records_with_warnings": sum(1 for r in records if r["warnings"]),
+            "output_dir": str(out)}
