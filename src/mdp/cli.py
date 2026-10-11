@@ -191,6 +191,38 @@ def _records(args: argparse.Namespace) -> int:
     return 0
 
 
+def _analytics(args: argparse.Namespace) -> int:
+    from .analytics import compute_analytics, export_all, load_patient_records
+
+    folder = Path(args.patients)
+    if not folder.is_dir():
+        print(f"ERROR: patient folder not found: {folder} (run the 'records' command first)",
+              file=sys.stderr)
+        return 2
+    records = load_patient_records(folder)
+    if not records:
+        print(f"ERROR: no PT-*.json files in {folder}", file=sys.stderr)
+        return 1
+    processing = {}
+    if args.records_report and Path(args.records_report).is_file():
+        processing = json.loads(Path(args.records_report).read_text(encoding="utf-8"))
+        processing.pop("output_dir", None)
+    a = compute_analytics(records, min_cell=args.min_cell, processing=processing)
+    paths = export_all(records, a, args.out)
+    t = a["totals"]
+    print("=" * 60)
+    print("ANALYTICS SUMMARY (Stage 5)")
+    print("=" * 60)
+    print(f"Patients / documents : {t['patients']} / {t['documents']}")
+    print("Top diagnoses        : " + ", ".join(f"{d['name']} ({d['patients']})" for d in a["diagnoses"][:5]))
+    print("Top medications      : " + ", ".join(f"{d['name']} ({d['patients']})" for d in a["medications"][:5]))
+    print("Age groups           : " + ", ".join(f"{g['group']}={g['patients']}" for g in a["age_groups"]))
+    print(f"Small-count rule     : values below {a['min_cell_size']} shown as '<{a['min_cell_size']}'")
+    for k, v in paths.items():
+        print(f"  {k:<16}{v}")
+    return 0
+
+
 def _init_env(args: argparse.Namespace) -> int:
     import secrets
     path = Path(args.path)
@@ -243,6 +275,14 @@ def main(argv: list[str] | None = None) -> int:
                    help="default 'shift' keeps intervals between a patient's documents")
     r.add_argument("--no-ner-hints", action="store_true")
     r.set_defaults(func=_records)
+
+    n = sub.add_parser("analytics", help="aggregate statistics + CSV/JSON/Excel from patient records")
+    n.add_argument("--patients", default="data/output/patients", help="folder of PT-*.json (Stage 4)")
+    n.add_argument("--out", default="data/output/analytics")
+    n.add_argument("--min-cell", type=int, default=5, help="hide counts below this (default 5)")
+    n.add_argument("--records-report", default="data/output/records_report.json",
+                   help="optional counts-only report to include as processing stats")
+    n.set_defaults(func=_analytics)
 
     i = sub.add_parser("init-env", help="create .env with a random MDP_PSEUDONYM_KEY")
     i.add_argument("--path", default=".env")

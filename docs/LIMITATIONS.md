@@ -73,3 +73,13 @@ the same patient unless an exact record-number match says so.
   MRNs can recompute IDs. Keep `.env` out of git and shared drives. Losing or changing the key
   changes every ID.
 - Ages are listed per document, not merged, and no values are averaged or reconciled.
+
+## Stage 5: analytics
+
+- Small-cell suppression (`<5`) is a basic safeguard, not formal privacy. Totals minus visible
+  groups can reveal a hidden count; there is no differential privacy. On small datasets almost
+  everything is suppressed, so use the thresholds as intended.
+- `patients_master.csv` is patient-level and unsuppressed; do not share it like the aggregates.
+- Age groups use one stated age per patient, not an age at a common date.
+- Statistics are descriptive. Data come from extraction that can miss terms, so counts are
+  lower bounds, not epidemiology.

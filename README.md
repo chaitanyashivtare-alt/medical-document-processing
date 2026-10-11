@@ -17,7 +17,7 @@ de-identified patient records, analytics and reports.
 | 2 | PII detection (Presidio + custom recognizers), anonymization, evaluation | done |
 | 3 | Clinical information extraction (rules + lexicons, negation-aware) | done |
 | 4 | Pseudonymous patient records (JSON) | **done** |
-| 5 | Analytics, CSV / Excel reports | planned |
+| 5 | Analytics, CSV / JSON / Excel exports | **done** |
 | 6 | FastAPI service + web interface with role-based views | planned |
 | 7 | Optional Spark engine, PDF report, final docs | planned |
 
@@ -34,7 +34,7 @@ py -3.13 -m venv .venv
 
 python -m pip install --upgrade pip
 pip install -r requirements-dev.txt
-pip install -e .
+pip install -e .    # re-run after a pull: Stage 5 added openpyxl
 
 # Stage 2 needs a spaCy language model (about 400 MB, one time)
 python -m spacy download en_core_web_lg
@@ -42,7 +42,7 @@ python -m spacy download en_core_web_lg
 python -m pytest -q
 ```
 
-Expected: `99 passed`. Without the spaCy model the Stage 2 tests are skipped
+Expected: `108 passed`. Without the spaCy model the Stage 2 tests are skipped
 instead of failing. If `pip install` fails on spaCy or Presidio under Python 3.13,
 recreate the environment with Python 3.12: `py -3.12 -m venv .venv`.
 
@@ -135,6 +135,26 @@ the documents they came from, lab results stay a per-document timeline, and conf
 (e.g. different genders) are reported as warnings, never resolved. With date shifting
 (default here) a patient's documents share one offset, so intervals between visits survive.
 
+## Analytics and exports (Stage 5)
+
+```powershell
+python -m mdp.cli analytics --patients data\output\patients --out data\output\analytics
+```
+
+Writes to `data\output\analytics\`:
+
+| File | Contents |
+|---|---|
+| `analytics.xlsx` | one sheet per table: summary, diagnoses, medications, age groups, gender, lab summary, missing fields, processing |
+| `analytics.json` | the same aggregates |
+| `patients_master.csv` | one row per patient (pseudonymous, patient-level: protect it like the patient JSON) |
+
+Counts are patients, not documents; only `stated` diagnoses are counted. Any value below 5
+patients is shown as `<5` (`--min-cell` changes the threshold). Lab statistics are hidden
+for fewer than 5 patients or mixed units, and "outside range" uses only ranges printed in the
+document. Missing ages/genders are counted as `unknown`, never filled in. A summary PDF is
+planned for Stage 7.
+
 ## How extraction works (Stage 3)
 
 Runs on the **anonymized** text only. Rules and the term lists in `src/mdp/lexicons/`:
@@ -153,12 +173,13 @@ generator); see limitations.
 src/mdp/intake/      loader, PDF reader, error codes
 src/mdp/cleaning/    deterministic text cleaner
 src/mdp/pii/         recognizers, detector, anonymizer, residual check
+src/mdp/analytics/   aggregation, small-count suppression, CSV/JSON/Excel export
 src/mdp/records/     pseudonymous patient IDs, per-patient record builder
 src/mdp/extraction/  sections, negation context, medications, labs, extractor
 src/mdp/lexicons/    clinical term lists (allow-list and extraction)
 src/mdp/ingestion.py intake + cleaning, per-file error isolation
 src/mdp/pipeline.py  batch anonymization
-src/mdp/cli.py       command line (ingest, anonymize, extract, records, init-env)
+src/mdp/cli.py       command line (ingest, anonymize, extract, records, analytics, init-env)
 scripts/             generators, evaluation, dataset inspector
 tests/               pytest suite (+ tests/data hand-written cases)
 docs/                limitations
