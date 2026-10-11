@@ -120,6 +120,12 @@ formats (`tests/data/`): 38 of 39 identifiers removed on the first untuned run.
 5. A residual check re-scans the output (identifier patterns, leftover name tokens,
    NER hints) and marks each document `clean` or `review`. It reports counts only.
 
+## Demo
+
+`python scripts\show_example.py --index 3` prints one document as original, removed identifiers
+(counts), anonymized text and extracted facts. The full presentation script, talking points,
+likely questions and honest limits are in [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md).
+
 ## Web application (Stage 6)
 
 ```powershell
