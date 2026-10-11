@@ -46,6 +46,16 @@ def _ranked(counter: Counter, k: int, total: int) -> list[dict]:
     return rows
 
 
+def patient_age_group(rec: dict) -> str:
+    """Age group of a record. A generalised 90+ age has no number but is not 'unknown'."""
+    ages = rec["demographics"]["age_by_document"]
+    if not ages:
+        return "unknown"
+    if ages[0]["age_years"] is None:
+        return ages[0].get("band") or "unknown"
+    return age_group(ages[0]["age_years"])
+
+
 def _patient_age(rec: dict) -> float | None:
     """Age stated in the patient's earliest-listed document (documents are sorted by ID,
     not by date, so this is 'a stated age', not 'age today')."""
@@ -82,6 +92,18 @@ def _lab_summary(rows: list[dict], k: int) -> list[dict]:
     return out
 
 
+def _los_summary(values: list[int], k: int, encounters: int) -> dict:
+    """Length of stay is shift-invariant, so it survives date shifting; with date
+    redaction there are no values and the summary says so."""
+    base = {"encounters": encounters, "encounters_with_value": len(values)}
+    if len(values) < k:
+        return {**base, "min": None, "median": None, "mean": None, "max": None,
+                "note": ("not available: dates were removed or too few encounters"
+                         if not values else f"fewer than {k} encounters: statistics hidden")}
+    return {**base, "min": min(values), "median": statistics.median(values),
+            "mean": round(statistics.fmean(values), 1), "max": max(values), "note": None}
+
+
 def compute_analytics(records: list[dict], *, min_cell: int = DEFAULT_MIN_CELL,
                       processing: dict | None = None) -> dict:
     k = min_cell
@@ -89,6 +111,8 @@ def compute_analytics(records: list[dict], *, min_cell: int = DEFAULT_MIN_CELL,
     docs = sum(r["document_count"] for r in records)
 
     dx, meds, genders, ages = Counter(), Counter(), Counter(), Counter()
+    symptoms, procedures, doc_counts = Counter(), Counter(), Counter()
+    los: list[int] = []
     missing: Counter = Counter()
     lab_rows: list[dict] = []
     for r in records:
@@ -99,13 +123,21 @@ def compute_analytics(records: list[dict], *, min_cell: int = DEFAULT_MIN_CELL,
             meds[m["name"]] += 1
         g = r["demographics"]["gender"]
         genders[g["value"] if g else "unknown"] += 1
-        ages[age_group(_patient_age(r))] += 1
-        for f in r["missing_in_all_documents"]:
-            missing[f] += 1
+        ages[patient_age_group(r)] += 1
+        gaps = set(r["missing_in_all_documents"])      # a set: each patient counts once per field
         if not r["demographics"]["age_by_document"]:
-            missing["age"] += 1
+            gaps.add("age")
         if not g:
-            missing["gender"] += 1
+            gaps.add("gender")
+        missing.update(gaps)
+        for sym in r["symptoms"]:
+            if sym["certainty"] == "stated":
+                symptoms[sym["name"]] += 1
+        for pr in r["procedures"]:
+            procedures[pr["name"]] += 1
+        los += [e["length_of_stay_days"] for e in r["encounters"]
+                if isinstance(e.get("length_of_stay_days"), int)]
+        doc_counts[r["document_count"]] += 1
         lab_rows += [{**lab, "patient_id": r["patient_id"]} for lab in r["lab_results"]]
 
     age_rows = [{"group": g, "patients": _supp(ages.get(g, 0), k)}
@@ -121,12 +153,17 @@ def compute_analytics(records: list[dict], *, min_cell: int = DEFAULT_MIN_CELL,
         "medications": _ranked(meds, k, n),
         "age_groups": age_rows,
         "gender": [{"group": g, "patients": _supp(c, k)} for g, c in sorted(genders.items())],
+        "symptoms": _ranked(symptoms, k, n),
+        "procedures": _ranked(procedures, k, n),
+        "length_of_stay": _los_summary(los, k, sum(len(r["encounters"]) for r in records)),
+        "documents_per_patient": [{"documents": d, "patients": _supp(c, k)}
+                                  for d, c in sorted(doc_counts.items())],
         "lab_summary": _lab_summary(lab_rows, k),
         "missing_fields": [{"field": f, "patients_missing": _supp(c, k)}
                            for f, c in sorted(missing.items())],
         "processing": processing or {},
         "notes": [
-            "Counts are patients, not documents. Only 'stated' diagnoses are counted.",
+            "Counts are patients, not documents. Only 'stated' diagnoses and symptoms are counted.",
             f"Values below {k} are shown as '<{k}' to protect individuals.",
             "Age group uses a stated age from one document per patient; it is not age today.",
             "Descriptive statistics only. Not diagnostic or clinical advice.",

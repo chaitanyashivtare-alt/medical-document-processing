@@ -171,7 +171,7 @@ def _records(args: argparse.Namespace) -> int:
 
     try:
         deid = Deidentifier(date_policy=args.date_policy, ner_hints=not args.no_ner_hints)
-        s = build_records_batch(batch, deid, args.out)
+        s = build_records_batch(batch, deid, args.out, append=args.append)
     except RuntimeError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 3
@@ -220,6 +220,49 @@ def _analytics(args: argparse.Namespace) -> int:
     print(f"Small-count rule     : values below {a['min_cell_size']} shown as '<{a['min_cell_size']}'")
     for k, v in paths.items():
         print(f"  {k:<16}{v}")
+    return 0
+
+
+def _init_users(args: argparse.Namespace) -> int:
+    from .api.users import add_user, init_demo_users, load_users
+    path = Path(args.data_dir) / "users.json"
+    if args.add:
+        try:
+            username, role = args.add
+            import getpass
+            add_user(path, username, role, getpass.getpass("Password (min 8 chars): "))
+        except ValueError as err:
+            print(f"ERROR: {err}", file=sys.stderr)
+            return 1
+        print(f"Saved user '{username}' ({role}) in {path}")
+        return 0
+    if path.exists() and load_users(path) and not args.force:
+        print(f"{path} already has users; use --force to replace them, or --add NAME ROLE.", file=sys.stderr)
+        return 1
+    creds = init_demo_users(path)
+    print("Demo users created. Passwords are shown ONCE; only hashes are stored.\n")
+    for role, pw in creds.items():
+        print(f"  username: {role:<10} password: {pw}")
+    print(f"\nUser file: {path}")
+    return 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    _load_env()
+    import os
+    os.environ["MDP_DATA_DIR"] = args.data_dir
+    try:
+        import uvicorn
+        from .api import create_app
+        app = create_app()
+    except RuntimeError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 3
+    except ImportError as err:
+        print(f"ERROR: {err}. Run: pip install -r requirements-dev.txt", file=sys.stderr)
+        return 3
+    print(f"Open http://{args.host}:{args.port}  (Ctrl+C to stop)")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
 
@@ -274,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--date-policy", choices=["redact", "shift"], default="shift",
                    help="default 'shift' keeps intervals between a patient's documents")
     r.add_argument("--no-ner-hints", action="store_true")
+    r.add_argument("--append", action="store_true",
+                   help="keep documents from earlier runs and add these (default: start fresh)")
     r.set_defaults(func=_records)
 
     n = sub.add_parser("analytics", help="aggregate statistics + CSV/JSON/Excel from patient records")
@@ -283,6 +328,18 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--records-report", default="data/output/records_report.json",
                    help="optional counts-only report to include as processing stats")
     n.set_defaults(func=_analytics)
+
+    u = sub.add_parser("init-users", help="create demo users (admin, clinician, analyst)")
+    u.add_argument("--data-dir", default="data/output")
+    u.add_argument("--force", action="store_true", help="replace existing users")
+    u.add_argument("--add", nargs=2, metavar=("USERNAME", "ROLE"), help="add one user (prompts for password)")
+    u.set_defaults(func=_init_users)
+
+    v = sub.add_parser("serve", help="start the web app")
+    v.add_argument("--data-dir", default="data/output")
+    v.add_argument("--host", default="127.0.0.1")
+    v.add_argument("--port", type=int, default=8000)
+    v.set_defaults(func=_serve)
 
     i = sub.add_parser("init-env", help="create .env with a random MDP_PSEUDONYM_KEY")
     i.add_argument("--path", default=".env")

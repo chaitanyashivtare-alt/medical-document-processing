@@ -83,3 +83,20 @@ the same patient unless an exact record-number match says so.
 - Age groups use one stated age per patient, not an age at a common date.
 - Statistics are descriptive. Data come from extraction that can miss terms, so counts are
   lower bounds, not epidemiology.
+
+## Stage 6: web application
+
+- Authentication is demo-grade: a local user file, signed cookies, a simple lockout. It is not
+  hospital single sign-on, has no password reset, no multi-factor authentication and no
+  per-user session revocation (signing out removes the cookie; a copied cookie stays valid until
+  it expires, 8 hours). Run it on `127.0.0.1` or behind HTTPS only; the cookie is not marked
+  `Secure` for plain-http local use.
+- The audit log is hash-chained, so edits and deleted lines are detected, but anyone able to
+  rewrite the whole file can rebuild the chain. Use write-once storage for real deployments.
+- The lockout is per username, so someone can lock an account out by guessing; there is no
+  per-IP limit or CAPTCHA.
+- Uploads are processed in the web request (one at a time, up to 20 files of 10 MB). Large batches
+  should use `python -m mdp.cli records` instead.
+- There is no OCR: scanned PDFs are rejected with `NEEDS_OCR`.
+- The web UI has had automated screenshots and API tests, not an accessibility audit or a
+  review on every browser.

@@ -1,0 +1,445 @@
+/* Medical Document Processing: web interface.
+   Everything is built with textContent / DOM nodes (never innerHTML), so document-derived
+   strings cannot inject markup. No external scripts, fonts or requests. */
+"use strict";
+
+const root = document.getElementById("app");
+const SVG_NS = "http://www.w3.org/2000/svg";
+let me = null;
+
+// ---------------------------------------------------------------- helpers
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  append(el, kids);
+  return el;
+}
+function append(el, kids) {
+  for (const k of kids.flat()) {
+    if (k == null || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+}
+// replaceChildren would print null/false as text, so go through append()
+function put(el, ...kids) { el.replaceChildren(); append(el, kids); }
+function svg(tag, attrs, ...kids) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  append(el, kids);
+  return el;
+}
+const fmt = (n) => (typeof n === "number" ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : n);
+const isHidden = (v) => typeof v === "string" && v.startsWith("<");
+const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+async function api(path, opts = {}) {
+  const init = { credentials: "same-origin", headers: { "X-Requested-With": "mdp-web" }, ...opts };
+  if (opts.json) {
+    init.method = "POST";
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(opts.json);
+  }
+  const res = await fetch(path, init);
+  if (res.status === 401 && path !== "/api/login") { me = null; renderSignIn(); throw new Error("signed-out"); }
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = (await res.json()).detail || msg; } catch (_) { /* keep status text */ }
+    throw new Error(msg);
+  }
+  return res;
+}
+const getJSON = async (p) => (await api(p)).json();
+const can = (c) => me && me.capabilities.includes(c);
+
+// ---------------------------------------------------------------- sign in
+function renderSignIn(message) {
+  const err = h("p", { class: "err", role: "alert" }, message || "");
+  const user = h("input", { type: "text", id: "u", autocomplete: "username", required: true, autocapitalize: "none" });
+  const pass = h("input", { type: "password", id: "p", autocomplete: "current-password", required: true });
+  const btn = h("button", { class: "btn primary", type: "submit" }, "Sign in");
+  const form = h("form", { onsubmit: async (e) => {
+    e.preventDefault();
+    btn.disabled = true;
+    try {
+      me = await (await api("/api/login", { json: { username: user.value, password: pass.value } })).json();
+      location.hash = "#/overview";
+      route();
+    } catch (ex) {
+      err.textContent = ex.message;
+      btn.disabled = false;
+      pass.value = "";
+    }
+  } },
+  h("div", {}, h("h1", {}, "Medical document processing"),),
+  h("p", { class: "sub" }, "De-identified clinical records and analytics. Sign in with the account your administrator created."),
+  h("div", {}, h("label", { for: "u" }, "Username"), user),
+  h("div", {}, h("label", { for: "p" }, "Password"), pass),
+  err, btn);
+  put(root, h("div", { class: "signin" }, form));
+  user.focus();
+}
+
+// ---------------------------------------------------------------- shell
+const NAV = [
+  { hash: "#/overview", label: "Cohort overview", need: "analytics" },
+  { hash: "#/patients", label: "Patient records", need: "patients" },
+  { hash: "#/upload", label: "Upload and processing", need: "upload" },
+  { hash: "#/audit", label: "Audit log", need: "audit" },
+];
+const ROLE_NAME = { admin: "Administrator", clinician: "Clinician", analyst: "Analyst" };
+
+function shell(active, content) {
+  const nav = h("nav", { class: "nav", "aria-label": "Main" },
+    NAV.filter((n) => can(n.need)).map((n) =>
+      h("a", { href: n.hash, "aria-current": n.hash === active ? "page" : false }, n.label)));
+  const rail = h("aside", { class: "rail" },
+    h("div", { class: "brand" }, "Medical document processing", h("small", {}, "De-identified records")),
+    nav,
+    h("div", { class: "who" }, h("strong", {}, me.username), ROLE_NAME[me.role],
+      h("div", {}, h("button", { type: "button", onclick: async () => {
+        try { await api("/api/logout", { method: "POST" }); } catch (_) { /* already signed out */ }
+        me = null; renderSignIn();
+      } }, "Sign out"))));
+  put(root, h("div", { class: "shell" }, rail, h("main", { class: "main", id: "main" }, content)));
+}
+
+function pageHead(title, sub, actions) {
+  return h("div", { class: "pagehead" }, h("div", {}, h("h1", {}, title), sub && h("p", {}, sub)),
+    actions && h("div", { class: "actions" }, actions));
+}
+
+function download(name, label, primary) {
+  return h("a", { class: "btn" + (primary ? " primary" : ""), href: "/api/export/" + name, download: name }, label);
+}
+
+// ---------------------------------------------------------------- charts
+function hbars(rows, { nameKey = "name", valueKey = "patients", limit = 10 } = {}) {
+  const shown = rows.slice(0, limit);
+  const max = Math.max(1, ...shown.map((r) => (typeof r[valueKey] === "number" ? r[valueKey] : 0)));
+  if (!shown.length) return h("p", { class: "empty" }, "Nothing to show yet.");
+  return h("div", { class: "hbars" }, shown.map((r) => {
+    const v = r[valueKey];
+    const fill = h("div", { class: "fill" + (isHidden(v) ? " hidden" : "") });
+    if (!isHidden(v)) fill.style.width = (100 * v / max) + "%";
+    return h("div", { class: "hbar" },
+      h("span", { class: "name", title: r[nameKey] }, r[nameKey]),
+      h("div", { class: "track" }, fill),
+      h("span", { class: "val" + (isHidden(v) ? " hid" : "") }, isHidden(v) ? v : fmt(v)));
+  }));
+}
+
+function columns(rows, { nameKey = "group", valueKey = "patients" } = {}) {
+  const max = Math.max(1, ...rows.map((r) => (typeof r[valueKey] === "number" ? r[valueKey] : 0)));
+  const bars = h("div", { class: "columns" }, rows.map((r) => {
+    const v = r[valueKey];
+    const bar = h("div", { class: "bar" + (isHidden(v) ? " hidden" : "") });
+    if (!isHidden(v)) bar.style.height = Math.max(2, 118 * v / max) + "px";
+    return h("div", { class: "col" }, h("span", { class: "n" + (isHidden(v) ? " hid" : "") }, isHidden(v) ? v : fmt(v)), bar);
+  }));
+  const labels = h("div", { class: "collabels" }, rows.map((r) => h("span", {}, r[nameKey])));
+  return h("div", {}, bars, labels);
+}
+
+function band(title, sub, ...body) {
+  return h("section", { class: "band" }, h("header", {}, h("h2", {}, title), sub && h("span", {}, sub)), ...body);
+}
+
+function losBlock(l) {
+  if (l.median == null) return h("p", { class: "empty" }, cap(l.note || "Not available."));
+  const row = (label, v) => h("div", { class: "kv" }, h("span", {}, label), h("b", {}, fmt(v) + " days"));
+  return h("div", { class: "kvs" }, row("Median", l.median), row("Shortest", l.min), row("Longest", l.max),
+    h("p", { class: "muted" }, `${fmt(l.encounters_with_value)} of ${fmt(l.encounters)} encounters state both dates.`));
+}
+
+// ---------------------------------------------------------------- overview
+async function viewOverview() {
+  shell("#/overview", h("p", { class: "empty" }, "Loading…"));
+  const a = await getJSON("/api/analytics");
+  const t = a.totals, p = a.processing || {};
+  const figures = h("div", { class: "figures" },
+    h("div", { class: "figure" }, h("b", {}, fmt(t.patients)), h("span", {}, "Patients")),
+    h("div", { class: "figure" }, h("b", {}, fmt(t.documents)), h("span", {}, "Documents processed")),
+    h("div", { class: "figure" }, h("b", {}, isHidden(t.patients_with_multiple_documents) ? t.patients_with_multiple_documents : fmt(t.patients_with_multiple_documents)),
+      h("span", {}, "Patients with several documents")),
+    h("div", { class: "figure" + (p.documents_flagged_for_review ? " alert" : "") },
+      h("b", {}, fmt(p.documents_flagged_for_review ?? 0)), h("span", {}, "Documents flagged for manual review")));
+
+  const labs = a.lab_summary.filter((l) => !isHidden(l.patients));
+  const labTable = labs.length ? h("div", { class: "tablewrap" }, h("table", {},
+    h("thead", {}, h("tr", {}, ["Test", "Patients", "Results", "Min", "Median", "Mean", "Max", "Unit", "Outside printed range"].map((c, i) =>
+      h("th", { class: i > 0 && i < 7 ? "num" : "" }, c)))),
+    h("tbody", {}, labs.map((l) => h("tr", {},
+      h("td", {}, l.test),
+      h("td", { class: "num" }, fmt(l.patients)), h("td", { class: "num" }, fmt(l.numeric_results)),
+      h("td", { class: "num" }, l.min == null ? "–" : fmt(l.min)), h("td", { class: "num" }, l.median == null ? "–" : fmt(l.median)),
+      h("td", { class: "num" }, l.mean == null ? "–" : fmt(l.mean)), h("td", { class: "num" }, l.max == null ? "–" : fmt(l.max)),
+      h("td", {}, l.units.join(", ") || "–"),
+      h("td", {}, l.with_stated_range ? `${l.outside_stated_range} of ${l.with_stated_range}` : (l.note || "No range printed"))))))) :
+    h("p", { class: "empty" }, "No lab test reaches the minimum group size yet.");
+
+  const completeness = a.missing_fields.map((m) => ({ name: cap(m.field.replace(/_/g, " ")), patients: m.patients_missing }));
+
+  shell("#/overview", [
+    pageHead("Cohort overview", "Aggregates across all patient records. Groups smaller than " + a.min_cell_size + " are hidden.",
+      [download("analytics.xlsx", "Download Excel", true), download("cohort_summary.pdf", "Download PDF summary"), download("analytics.json", "Download JSON"),
+       can("export_patient_level") && download("patients_master.csv", "Download patient table (CSV)")]),
+    figures,
+    h("div", { class: "cols" },
+      band("Most common diagnoses", "Patients with the diagnosis stated", hbars(a.diagnoses, { limit: 10 })),
+      band("Most prescribed medications", "Patients, any document", hbars(a.medications, { limit: 10 }))),
+    h("div", { class: "gap" }),
+    h("div", { class: "cols" },
+      band("Age groups", "Age as stated in the record", columns(a.age_groups)),
+      band("Gender", "As stated", hbars(a.gender.map((g) => ({ name: cap(g.group), patients: g.patients })))),
+      band("Data completeness", "Patients with the field missing in every document", hbars(completeness, { limit: 8 }))),
+    h("div", { class: "gap" }),
+    h("div", { class: "cols" },
+      band("Most common symptoms", "Patients with the symptom stated", hbars(a.symptoms, { limit: 8 })),
+      band("Procedures and tests", "Patients, any document", hbars(a.procedures, { limit: 8 })),
+      band("Length of stay", "Admission to discharge, from documents that state both", losBlock(a.length_of_stay))),
+    h("div", { class: "gap" }),
+    band("Laboratory results", "Only tests with enough patients to report", labTable),
+    h("p", { class: "muted" }, a.notes.join(" ")),
+  ]);
+}
+
+// ---------------------------------------------------------------- patients list
+let listState = { q: "" };
+async function viewPatients() {
+  const input = h("input", { type: "search", id: "q", placeholder: "Search by patient ID, diagnosis or medication", value: listState.q, "aria-label": "Search patients" });
+  const body = h("div", {}, h("p", { class: "empty" }, "Loading…"));
+  shell("#/patients", [
+    pageHead("Patient records", "Each record is pseudonymous: a stable ID derived from the medical record number, with no names or contact details."),
+    h("div", { class: "band" }, h("div", { class: "maxw" }, input), h("div", { class: "gap-s" }), body)]);
+  let timer;
+  const load = async () => {
+    const r = await getJSON("/api/patients?limit=200&q=" + encodeURIComponent(listState.q));
+    put(body, r.items.length ? h("div", { class: "tablewrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Patient", "Age", "Gender", "Documents", "Diagnoses", "Medications", "Labs outside range", "Warnings"].map((c) => h("th", {}, c)))),
+      h("tbody", {}, r.items.map((s) => {
+        const go = () => { location.hash = "#/patients/" + s.patient_id; };
+        return h("tr", { class: "link", tabindex: "0", onclick: go, onkeydown: (e) => { if (e.key === "Enter") go(); } },
+          h("td", { class: "mono" }, s.patient_id), h("td", {}, s.age_years ?? (s.age_group !== "unknown" ? s.age_group : "–")), h("td", {}, s.gender ? cap(s.gender) : "–"),
+          h("td", {}, s.document_count), h("td", {}, s.diagnoses.join(", ") || "–"), h("td", {}, s.medication_count),
+          h("td", {}, s.abnormal_labs ? h("span", { class: "chip bad" }, s.abnormal_labs) : "0"),
+          h("td", {}, s.warning_count ? h("span", { class: "chip warn" }, s.warning_count) : "–"));
+      })))) : h("p", { class: "empty" }, listState.q ? "No patient matches that search." : "No patient records yet. An administrator can upload documents."),
+    r.total > r.items.length && h("p", { class: "muted" }, `Showing ${r.items.length} of ${r.total}. Narrow the search to see others.`));
+  };
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { listState.q = input.value; load(); }, 250); });
+  await load();
+}
+
+// ---------------------------------------------------------------- patient dashboard
+function labStrip(items) {
+  const ref = items.find((i) => i.reference_range && i.reference_range.low != null && i.reference_range.high != null)?.reference_range;
+  const vals = items.map((i) => i.value).filter((v) => typeof v === "number");
+  let lo = Math.min(...vals, ref ? ref.low : Infinity), hi = Math.max(...vals, ref ? ref.high : -Infinity);
+  const span = hi - lo || Math.abs(hi) * 0.2 || 1;
+  lo -= span * 0.25; hi += span * 0.25;
+  const W = 400, x = (v) => 8 + ((v - lo) / (hi - lo)) * (W - 16);
+  const g = svg("svg", { class: "strip", viewBox: `0 0 ${W} 56`, preserveAspectRatio: "xMinYMid meet", role: "img",
+    "aria-label": "Result positions" + (ref ? ` against stated range ${ref.low} to ${ref.high}` : "") });
+  g.append(svg("line", { class: "axis", x1: 8, x2: W - 8, y1: 32, y2: 32 }));
+  if (ref) {
+    g.append(svg("rect", { class: "band-ref", x: x(ref.low), y: 22, width: Math.max(2, x(ref.high) - x(ref.low)), height: 20, rx: 2 }));
+    g.append(svg("text", { class: "small", x: x(ref.low), y: 54, "text-anchor": "middle" }, fmt(ref.low)));
+    g.append(svg("text", { class: "small", x: x(ref.high), y: 54, "text-anchor": "middle" }, fmt(ref.high)));
+  }
+  items.forEach((i, n) => {
+    if (typeof i.value !== "number") return;
+    const cls = i.within_stated_range === false ? "dot-bad" : i.within_stated_range === true ? "dot-ok" : "dot-na";
+    g.append(svg("circle", { class: cls, cx: x(i.value), cy: 32, r: 6 }));
+    g.append(svg("text", { x: x(i.value), y: n % 2 ? 12 : 16, "text-anchor": "middle" }, fmt(i.value)));
+  });
+  return g;
+}
+
+function labSection(rec) {
+  const by = new Map();
+  rec.lab_results.forEach((l) => { if (!by.has(l.test)) by.set(l.test, []); by.get(l.test).push(l); });
+  if (!by.size) return h("p", { class: "empty" }, "No laboratory results were found in this patient's documents.");
+  const rows = [...by.entries()].map(([test, items]) => {
+    const numeric = items.filter((i) => typeof i.value === "number");
+    const unit = items.find((i) => i.unit)?.unit;
+    const ref = items.find((i) => i.reference_range)?.reference_range;
+    const chips = items.map((i) => {
+      const txt = typeof i.value === "number" ? `${i.comparator || ""}${fmt(i.value)} ${i.unit || ""}`.trim() : (i.value_text || "–");
+      const cls = i.within_stated_range === false ? "bad" : i.within_stated_range === true ? "ok" : "";
+      return h("span", { class: "chip " + cls, title: i.document_id }, txt + (i.within_stated_range === false ? " (outside range)" : ""));
+    });
+    return h("div", { class: "labrow" },
+      h("div", { class: "lname" }, test, h("small", {}, ref ? `Stated range ${ref.text}${unit ? " " + unit : ""}` : "No range printed")),
+      h("div", {}, numeric.length ? labStrip(numeric) : null, h("div", {}, chips)));
+  });
+  return h("div", {}, h("div", { class: "lablist" }, rows),
+    h("p", { class: "legend" }, "Green band: the reference range printed in the document. Red marker: value outside that range. Grey marker: the document printed no range, so no judgement is made."));
+}
+
+function termList(items, empty) {
+  if (!items.length) return h("p", { class: "empty" }, empty);
+  return h("div", {}, items.map((d) => h("span", { class: "chip " + (d.certainty === "uncertain" ? "warn" : "info"),
+    title: "Found in " + d.document_ids.join(", ") }, d.name + (d.certainty === "uncertain" ? " (uncertain)" : ""))));
+}
+
+async function viewPatient(id) {
+  shell("#/patients", h("p", { class: "empty" }, "Loading…"));
+  let rec;
+  try { rec = await getJSON("/api/patients/" + encodeURIComponent(id)); }
+  catch (ex) { shell("#/patients", [h("a", { class: "backlink", href: "#/patients" }, "← All patients"), h("div", { class: "notice bad" }, ex.message)]); return; }
+  const s = rec.summary;
+  const dates = rec.encounters.some((e) => e.dates_shifted);
+  const maxLos = Math.max(1, ...rec.encounters.map((e) => e.length_of_stay_days || 0));
+
+  const visits = rec.encounters.map((e, i) => {
+    const bar = h("div", { class: "vbar" });
+    bar.style.width = e.length_of_stay_days ? Math.max(4, 100 * e.length_of_stay_days / maxLos) + "%" : "6px";
+    const label = e.admission_date ? `${e.admission_date} → ${e.discharge_date || "?"}` : "Dates not available";
+    const stay = e.length_of_stay_days != null ? `${e.length_of_stay_days} day${e.length_of_stay_days === 1 ? "" : "s"}` : "Length of stay unknown";
+    return h("div", { class: "visit" }, h("div", { class: "vlabel" }, "Document " + (i + 1)),
+      h("div", {}, bar, h("div", { class: "vtext" }, label, " · ", stay, " · ", h("span", { class: "mono muted" }, e.document_id))));
+  });
+
+  const meds = rec.medications.length ? h("div", { class: "tablewrap" }, h("table", {},
+    h("thead", {}, h("tr", {}, ["Medication", "Dose", "Frequency", "Route", "Duration", "Status", "Documents"].map((c) => h("th", {}, c)))),
+    h("tbody", {}, rec.medications.flatMap((m) => m.entries.map((e) => h("tr", {},
+      h("td", {}, m.name), h("td", {}, e.dose ? e.dose.text || `${e.dose.value} ${e.dose.unit}` : "–"),
+      h("td", {}, e.frequency ? e.frequency.text : "–"), h("td", {}, e.route || "–"),
+      h("td", {}, e.duration ? `${e.duration.value} ${e.duration.unit}${e.duration.value === 1 ? "" : "s"}` : "–"),
+      h("td", {}, e.status || "–"), h("td", { class: "mono muted" }, e.document_id))))))) :
+    h("p", { class: "empty" }, "No medications were found.");
+
+  const quality = [];
+  rec.warnings.forEach((w) => quality.push(h("div", { class: "notice warn" }, w.replace(/_/g, " "))));
+  const missing = rec.missing_in_all_documents.map((f) => cap(f.replace(/_/g, " ")));
+
+  shell("#/patients", [
+    h("a", { class: "backlink", href: "#/patients" }, "← All patients"),
+    h("div", { class: "pagehead" },
+      h("div", { class: "ptitle" }, h("h1", { class: "mono" }, rec.patient_id),
+        h("div", {}, s.gender && h("span", { class: "chip" }, cap(s.gender)), (s.age_years != null ? h("span", { class: "chip" }, s.age_years + " years") : (s.age_group && s.age_group !== "unknown" && h("span", { class: "chip" }, s.age_group + " years"))),
+          h("span", { class: "chip" }, `${rec.document_count} document${rec.document_count === 1 ? "" : "s"}`),
+          h("span", { class: "chip " + (rec.linked_by === "mrn_exact" ? "ok" : "warn") },
+            rec.linked_by === "mrn_exact" ? "Linked by exact record number" : "Not linked to other documents")))),
+    h("div", { class: "notice" }, "Statements below are extracted from the documents as written. They are not a diagnosis or clinical advice. Anything not written in a document is shown as missing."),
+    ...quality,
+    band("Summary", null, h("dl", { class: "facts" },
+      h("div", {}, h("dt", {}, "Diagnoses stated"), h("dd", {}, s.diagnoses.length)),
+      h("div", {}, h("dt", {}, "Medications"), h("dd", {}, s.medication_count)),
+      h("div", {}, h("dt", {}, "Lab results"), h("dd", {}, s.lab_result_count)),
+      h("div", {}, h("dt", {}, "Labs outside printed range"), h("dd", {}, s.abnormal_labs)))),
+    band("Encounters", dates ? "Dates are shifted for privacy; the time between visits is preserved." : "Dates were removed for privacy.", h("div", { class: "visits" }, visits)),
+    h("div", { class: "cols" },
+      band("Diagnoses", "Hover a term to see its documents", termList(rec.diagnoses, "No diagnosis found.")),
+      band("Symptoms", "As written in the complaint sections", termList(rec.symptoms, "No symptoms found.")),
+      band("Procedures and tests", null, termList(rec.procedures, "None found.")),
+      band("Past history", "Not counted as current diagnoses", termList(rec.past_history, "None found."))),
+    h("div", { class: "gap" }),
+    band("Medications", null, meds),
+    band("Laboratory results", "Each marker is one document's value", labSection(rec)),
+    band("Data quality", null,
+      h("dl", { class: "facts" },
+        h("div", {}, h("dt", {}, "Missing in every document"), h("dd", {}, missing.join(", ") || "Nothing")),
+        h("div", {}, h("dt", {}, "Identifier check"), h("dd", {}, rec.privacy.residual_check_all_clean ? "No leftover identifiers found" : "Needs manual review")),
+        h("div", {}, h("dt", {}, "Date handling"), h("dd", {}, rec.privacy.date_policy === "shift" ? "Shifted" : "Removed")))),
+  ]);
+}
+
+// ---------------------------------------------------------------- upload + processing (admin)
+async function viewUpload() {
+  const out = h("div", {});
+  const file = h("input", { type: "file", id: "f", multiple: true, accept: ".txt,.pdf", "aria-label": "Choose documents" });
+  const btn = h("button", { class: "btn primary", type: "button" }, "Process documents");
+  const zone = h("div", { class: "dropzone" }, h("p", {}, "Choose .txt or digital .pdf files (up to 20, 10 MB each)."), h("div", { class: "gap-s" }), file, h("div", { class: "gap-s" }), btn);
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); file.files = e.dataTransfer.files; });
+  const stats = h("div", {});
+  const renderStats = async () => {
+    const p = await getJSON("/api/processing");
+    const miss = Object.entries(p.documents_missing_field).map(([k, v]) => ({ name: cap(k.replace(/_/g, " ")), patients: v }));
+    put(stats, 
+      h("div", { class: "figures" },
+        h("div", { class: "figure" }, h("b", {}, fmt(p.documents_processed)), h("span", {}, "Documents processed")),
+        h("div", { class: "figure" }, h("b", {}, fmt(p.patient_records)), h("span", {}, "Patient records")),
+        h("div", { class: "figure" }, h("b", {}, fmt(p.documents_linked_by_mrn)), h("span", {}, "Linked by record number")),
+        h("div", { class: "figure" + (p.documents_flagged_for_review ? " alert" : "") }, h("b", {}, fmt(p.documents_flagged_for_review)), h("span", {}, "Flagged for review"))),
+      p.flagged_document_ids.length ? h("div", { class: "notice warn" }, "Check these documents by hand before using them: ", h("span", { class: "mono" }, p.flagged_document_ids.join(", "))) : null,
+      band("Documents with a missing field", "Count of documents where the field was not found", hbars(miss, { limit: 10 })));
+  };
+  btn.addEventListener("click", async () => {
+    if (!file.files.length) { put(out, h("div", { class: "notice bad" }, "Choose at least one file first.")); return; }
+    const fd = new FormData();
+    [...file.files].forEach((f) => fd.append("files", f));
+    btn.disabled = true; btn.textContent = "Processing…";
+    try {
+      const r = await (await api("/api/documents", { method: "POST", body: fd })).json();
+      put(out, 
+        h("div", { class: "notice" }, `${r.processed.length} processed, ${r.failed.length} could not be processed.`),
+        r.processed.length ? h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Document", "Patient", "Linked", "Identifier check", "Missing"].map((c) => h("th", {}, c)))),
+          h("tbody", {}, r.processed.map((p) => h("tr", {}, h("td", { class: "mono" }, p.document_id),
+            h("td", {}, h("a", { class: "mono", href: "#/patients/" + p.patient_id }, p.patient_id)),
+            h("td", {}, p.linked_by === "mrn_exact" ? "Yes" : "No"),
+            h("td", {}, h("span", { class: "chip " + (p.residual_check === "clean" ? "ok" : "bad") }, p.residual_check === "clean" ? "Clean" : "Review")),
+            h("td", {}, p.missing_fields.join(", ") || "–")))))) : null,
+        r.failed.length ? h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["File", "Problem"].map((c) => h("th", {}, c)))),
+          h("tbody", {}, r.failed.map((f) => h("tr", {}, h("td", { class: "mono" }, f.file_ref), h("td", {}, `${f.code}: ${f.message}`)))))) : null);
+      file.value = "";
+      await renderStats();
+    } catch (ex) { put(out, h("div", { class: "notice bad" }, ex.message)); }
+    btn.disabled = false; btn.textContent = "Process documents";
+  });
+  shell("#/upload", [
+    pageHead("Upload and processing", "Documents are cleaned, de-identified, analysed and added to patient records. Originals are not stored by this page."),
+    band("Add documents", null, zone, h("div", { class: "gap-s" }), out),
+    stats]);
+  await renderStats();
+}
+
+// ---------------------------------------------------------------- audit (admin)
+async function viewAudit() {
+  const [{ entries }, chain] = await Promise.all([getJSON("/api/audit?limit=500"), getJSON("/api/audit/verify")]);
+  const actions = [...new Set(entries.map((e) => e.action))].sort();
+  const sel = h("select", { "aria-label": "Filter by action" }, h("option", { value: "" }, "All actions"), actions.map((a) => h("option", { value: a }, a.replace(/_/g, " "))));
+  const body = h("tbody", {});
+  const draw = () => put(body, ...entries.filter((e) => !sel.value || e.action === sel.value).map((e) =>
+    h("tr", {}, h("td", { class: "mono" }, e.time.replace("T", " ").replace("+00:00", " UTC")), h("td", {}, e.user), h("td", {}, e.role),
+      h("td", {}, e.action.replace(/_/g, " ")), h("td", { class: "mono" }, e.target || "–"),
+      h("td", {}, h("span", { class: "chip " + (e.outcome === "ok" ? "ok" : "bad") }, e.outcome)), h("td", { class: "muted" }, e.detail || ""))));
+  sel.addEventListener("change", draw);
+  draw();
+  shell("#/audit", [
+    pageHead("Audit log", "Every sign-in, patient record view, export and upload. It records who and what, never document text.", sel),
+    h("p", { class: "chain " + (chain.ok ? "ok" : "bad"), role: "status" }, chain.ok
+      ? `Log integrity verified: ${fmt(chain.checked)} chained entries are intact.`
+      : `Log integrity check failed at line ${chain.first_bad_line}. The log may have been edited.`),
+    h("div", { class: "band" }, h("div", { class: "tablewrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Time", "User", "Role", "Action", "Target", "Outcome", "Detail"].map((c) => h("th", {}, c)))), body)))]);
+}
+
+// ---------------------------------------------------------------- router
+async function route() {
+  if (!me) {
+    try { me = await getJSON("/api/me"); } catch (_) { renderSignIn(); return; }
+  }
+  const hash = location.hash || "#/overview";
+  try {
+    if (hash.startsWith("#/patients/") && can("patients")) await viewPatient(decodeURIComponent(hash.slice(11)));
+    else if (hash === "#/patients" && can("patients")) await viewPatients();
+    else if (hash === "#/upload" && can("upload")) await viewUpload();
+    else if (hash === "#/audit" && can("audit")) await viewAudit();
+    else if (hash === "#/overview" || !NAV.some((n) => n.hash === hash)) await viewOverview();
+    else { location.hash = "#/overview"; return; }
+    document.getElementById("main")?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  } catch (ex) {
+    if (ex.message !== "signed-out") shell(hash, h("div", { class: "notice bad" }, "Something went wrong: " + ex.message));
+  }
+}
+window.addEventListener("hashchange", route);
+route();

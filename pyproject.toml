@@ -16,4 +16,4 @@ dependencies = { file = ["requirements.txt"] }
 where = ["src"]
 
 [tool.setuptools.package-data]
-mdp = ["lexicons/*.txt"]
+mdp = ["lexicons/*.txt", "api/static/*"]

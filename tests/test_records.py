@@ -186,3 +186,11 @@ def test_cli_records(synthetic, tmp_path, monkeypatch, capsys):
     assert "Patient records written" in capsys.readouterr().out
     monkeypatch.setenv("MDP_PSEUDONYM_KEY", "")
     assert main(["records", "--input", str(src), "--out", str(tmp_path / "q"), "--report", ""]) == 3
+
+
+def test_generalised_age_band_survives_into_the_patient_record():
+    item = _item("DOC-1", "PT-A")
+    item["extraction"]["demographics"]["age"] = {"value": None, "unit": "years", "age_years": None,
+                                                 "band": "90+", "evidence": "stated_generalized"}
+    rec = build_patient_records([item])[0]
+    assert rec["demographics"]["age_by_document"] == [{"document_id": "DOC-1", "age_years": None, "band": "90+"}]

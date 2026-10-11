@@ -19,6 +19,7 @@ def rec(pid, dx=("Asthma",), meds=("Metformin",), age=40, gender="male", labs=()
                          "age_by_document": [{"document_id": "D", "age_years": age}] if age is not None else []},
         "diagnoses": [{"name": d, "document_ids": ["D"], "certainty": certainty} for d in dx],
         "symptoms": [], "procedures": [], "past_history": [],
+        "encounters": [{"document_id": "D", "length_of_stay_days": None}],
         "medications": [{"name": m, "document_ids": ["D"], "entries": []} for m in meds],
         "lab_results": [{"document_id": "D", "test": t, "value": v, "unit": u,
                          "within_stated_range": w} for t, v, u, w in labs],
@@ -112,3 +113,41 @@ def test_counts_match_ground_truth(synthetic, tmp_path):
     got = {d["name"]: d["patients"] for d in a["diagnoses"]}
     assert got == {k: len(v) for k, v in truth.items()}
     assert a["totals"]["patients"] == len({r["patient_key"] for r in subset})
+
+
+def test_missing_fields_count_each_patient_once():
+    # the extractor already lists age/gender in missing_in_all_documents; they must not be added twice
+    r = rec("PT-1", age=None, gender=None)
+    r["missing_in_all_documents"] = ["age", "gender", "lab_results"]
+    a = compute_analytics([{**r, "patient_id": f"PT-{i}"} for i in range(6)])
+    miss = {m["field"]: m["patients_missing"] for m in a["missing_fields"]}
+    assert miss == {"age": 6, "gender": 6, "lab_results": 6}
+
+
+def test_symptoms_procedures_and_length_of_stay():
+    recs = []
+    for i in range(6):
+        r = rec(f"PT-{i}")
+        r["symptoms"] = [{"name": "fever", "certainty": "stated"}, {"name": "cough", "certainty": "uncertain"}]
+        r["procedures"] = [{"name": "Chest X-ray", "certainty": "stated"}]
+        r["encounters"] = [{"document_id": "D", "length_of_stay_days": 2 + i}]
+        recs.append(r)
+    a = compute_analytics(recs)
+    assert [s["name"] for s in a["symptoms"]] == ["fever"]          # uncertain not counted
+    assert a["procedures"][0]["patients"] == 6
+    assert (a["length_of_stay"]["min"], a["length_of_stay"]["max"], a["length_of_stay"]["median"]) == (2, 7, 4.5)
+    assert a["documents_per_patient"] == [{"documents": 1, "patients": 6}]
+
+
+def test_length_of_stay_unavailable_when_dates_removed():
+    a = compute_analytics([rec(f"PT-{i}") for i in range(6)])      # encounters have no values
+    assert a["length_of_stay"]["median"] is None and "not available" in a["length_of_stay"]["note"]
+
+
+def test_age_90_plus_band_is_not_unknown():
+    old = rec("PT-OLD")
+    old["demographics"]["age_by_document"] = [{"document_id": "D", "age_years": None, "band": "90+"}]
+    a = compute_analytics([old] + [rec(f"PT-{i}") for i in range(6)], min_cell=1)
+    groups = {g["group"]: g["patients"] for g in a["age_groups"]}
+    assert groups["90+"] == 1 and groups.get("unknown", 0) == 0
+    assert "age" not in {m["field"] for m in a["missing_fields"]}

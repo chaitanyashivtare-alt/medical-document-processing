@@ -18,8 +18,8 @@ de-identified patient records, analytics and reports.
 | 3 | Clinical information extraction (rules + lexicons, negation-aware) | done |
 | 4 | Pseudonymous patient records (JSON) | **done** |
 | 5 | Analytics, CSV / JSON / Excel exports | **done** |
-| 6 | FastAPI service + web interface with role-based views | planned |
-| 7 | Optional Spark engine, PDF report, final docs | planned |
+| 6 | FastAPI service + web interface: roles, audit log, dashboard, PDF summary | **done** |
+| 7 | Optional Spark engine, final polish | planned |
 
 ## Setup (Windows 10/11, PowerShell, Python 3.13)
 
@@ -42,7 +42,7 @@ python -m spacy download en_core_web_lg
 python -m pytest -q
 ```
 
-Expected: `108 passed`. Without the spaCy model the Stage 2 tests are skipped
+Expected: `136 passed`. Without the spaCy model the Stage 2 tests are skipped
 instead of failing. If `pip install` fails on spaCy or Presidio under Python 3.13,
 recreate the environment with Python 3.12: `py -3.12 -m venv .venv`.
 
@@ -120,6 +120,31 @@ formats (`tests/data/`): 38 of 39 identifiers removed on the first untuned run.
 5. A residual check re-scans the output (identifier patterns, leftover name tokens,
    NER hints) and marks each document `clean` or `review`. It reports counts only.
 
+## Web application (Stage 6)
+
+```powershell
+python -m mdp.cli init-env                                   # once: secret key in .env
+python -m mdp.cli records --input data\synthetic\documents --out data\output\patients
+python -m mdp.cli init-users                                 # once: prints 3 demo passwords ONCE
+python -m mdp.cli serve                                      # then open http://127.0.0.1:8000
+```
+
+If you built patient records before this stage, run the `records` line again so the
+90+ age band and the stored document items are present.
+
+| Role | Can do | Cannot do |
+|---|---|---|
+| `analyst` | Cohort dashboard, Excel / JSON / PDF aggregates (small groups hidden) | See any patient record or the patient CSV |
+| `clinician` | Everything the analyst can, plus patient list, full pseudonymous patient record, patient CSV | Upload, audit log |
+| `admin` | Upload and process documents, processing status, audit log with integrity check, dashboard, aggregates | Open patient records (least privilege: use a clinician account) |
+
+Passwords are salted PBKDF2 hashes; sessions are signed, expiring, HttpOnly cookies derived
+from a key that is separate from the pseudonym key; five wrong passwords lock an account for
+five minutes. Every sign-in, patient view, search, export, upload and denied request is written
+to a hash-chained audit log (`data\output\audit.log`) that never contains document text. Uploaded
+originals are not stored: only the de-identified extraction is kept. Add your own user with
+`python -m mdp.cli init-users --add NAME ROLE`.
+
 ## Patient records (Stage 4)
 
 ```powershell
@@ -147,6 +172,7 @@ Writes to `data\output\analytics\`:
 |---|---|
 | `analytics.xlsx` | one sheet per table: summary, diagnoses, medications, age groups, gender, lab summary, missing fields, processing |
 | `analytics.json` | the same aggregates |
+| `cohort_summary.pdf` | one-page-style PDF of the same aggregates |
 | `patients_master.csv` | one row per patient (pseudonymous, patient-level: protect it like the patient JSON) |
 
 Counts are patients, not documents; only `stated` diagnoses are counted. Any value below 5
@@ -173,6 +199,7 @@ generator); see limitations.
 src/mdp/intake/      loader, PDF reader, error codes
 src/mdp/cleaning/    deterministic text cleaner
 src/mdp/pii/         recognizers, detector, anonymizer, residual check
+src/mdp/api/         FastAPI app, auth, roles, audit log, static web UI (src/mdp/api/static)
 src/mdp/analytics/   aggregation, small-count suppression, CSV/JSON/Excel export
 src/mdp/records/     pseudonymous patient IDs, per-patient record builder
 src/mdp/extraction/  sections, negation context, medications, labs, extractor

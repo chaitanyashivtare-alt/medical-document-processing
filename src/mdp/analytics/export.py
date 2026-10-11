@@ -11,7 +11,7 @@ import csv
 import json
 from pathlib import Path
 
-from .compute import _patient_age, age_group
+from .compute import _patient_age, patient_age_group
 
 MASTER_COLUMNS = ["patient_id", "linked_by", "document_count", "gender", "age_years", "age_group",
                   "diagnoses", "symptoms", "procedures", "medications", "lab_result_count",
@@ -33,7 +33,7 @@ def master_rows(records: list[dict]) -> list[dict]:
         rows.append({
             "patient_id": r["patient_id"], "linked_by": r["linked_by"],
             "document_count": r["document_count"], "gender": g["value"] if g else "",
-            "age_years": "" if age is None else age, "age_group": age_group(age),
+            "age_years": "" if age is None else age, "age_group": patient_age_group(r),
             "diagnoses": "; ".join(d["name"] for d in r["diagnoses"] if d["certainty"] == "stated"),
             "symptoms": "; ".join(d["name"] for d in r["symptoms"] if d["certainty"] == "stated"),
             "procedures": "; ".join(d["name"] for d in r["procedures"]),
@@ -79,8 +79,10 @@ def write_excel(analytics: dict, path: Path) -> None:
 
     for title, key in (("Diagnoses", "diagnoses"), ("Medications", "medications"),
                        ("Age groups", "age_groups"), ("Gender", "gender"),
+                       ("Symptoms", "symptoms"), ("Procedures", "procedures"),
                        ("Lab summary", "lab_summary"), ("Missing fields", "missing_fields")):
         sheet(title, analytics[key])
+    sheet("Length of stay", [analytics["length_of_stay"]])
     if analytics.get("processing"):
         sheet("Processing", [{"metric": k, "value": json.dumps(v) if isinstance(v, (dict, list)) else v}
                              for k, v in analytics["processing"].items()])
@@ -97,9 +99,11 @@ def export_all(records: list[dict], analytics: dict, out_dir: str | Path) -> dic
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     paths = {"master_csv": out / "patients_master.csv", "analytics_json": out / "analytics.json",
-             "analytics_xlsx": out / "analytics.xlsx"}
+             "analytics_xlsx": out / "analytics.xlsx", "summary_pdf": out / "cohort_summary.pdf"}
     write_master_csv(records, paths["master_csv"])
     paths["analytics_json"].write_text(json.dumps(analytics, indent=2, ensure_ascii=False),
                                        encoding="utf-8", newline="\n")
     write_excel(analytics, paths["analytics_xlsx"])
+    from .report_pdf import write_summary_pdf
+    write_summary_pdf(analytics, paths["summary_pdf"])
     return {k: str(v) for k, v in paths.items()}

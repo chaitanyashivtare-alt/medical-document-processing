@@ -13,6 +13,11 @@ from functools import lru_cache
 from ..lexicons import all_terms
 
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9+\-]*")
+# Dosage-form words that prefix a drug in prescriptions ("Tab Salbutamol", "Inj. Ceftriaxone").
+# A person is never recognised as clinical because of one of these.
+_FORMS = frozenset({"tab", "tabs", "tablet", "tablets", "cap", "caps", "capsule", "inj", "injection",
+                    "syp", "syrup", "susp", "suspension", "oint", "ointment", "cream", "gel",
+                    "drops", "inhaler", "neb", "nebulizer", "iv", "po", "sc", "im"})
 
 
 def _norm(text: str) -> str:
@@ -37,4 +42,9 @@ def is_clinical_term(text: str) -> bool:
     if norm in phrases:
         return True
     tokens = [t.lower() for t in _WORD.findall(text)]
-    return bool(tokens) and all(t in words for t in tokens)
+    if not tokens or all(t in _FORMS for t in tokens):
+        return bool(tokens) and len(tokens) == 1 and tokens[0] in _FORMS
+    core = [t for t in tokens if t not in _FORMS]
+    if len(core) < len(tokens):                 # "Tab Salbutamol": judge the drug, ignore the form
+        return all(t in words for t in core) or " ".join(core) in phrases
+    return all(t in words for t in tokens)

@@ -169,3 +169,11 @@ def test_cli_init_env_refuses_to_overwrite(tmp_path):
     assert key.startswith("MDP_PSEUDONYM_KEY=") and len(key.strip()) > 40
     assert main(["init-env", "--path", str(p)]) == 1
     assert p.read_text(encoding="utf-8") == key
+
+
+def test_prescription_forms_do_not_hide_medications(ex):
+    from mdp.pii import Deidentifier
+    red = Deidentifier(ner_hints=False).run(
+        "Patient Name: Test Person\nDiagnosis:\nAsthma\n\nTreatment:\nTab Salbutamol 2 puffs\nInj. Ceftriaxone 1 g IV OD\n").text
+    assert "Salbutamol" in red and "Ceftriaxone" in red and "Test Person" not in red
+    assert {m["name"] for m in ex.extract(red)["medications"]} >= {"Salbutamol inhaler", "Ceftriaxone"}

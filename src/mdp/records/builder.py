@@ -41,8 +41,12 @@ def _build_one(patient_id: str, linked_by: str, docs: list[dict],
                for d in docs if d["extraction"]["demographics"]["gender"]}
     if len(genders) > 1:
         warnings.append("conflicting_gender_across_documents")
-    ages = [{"document_id": d["document_id"], "age_years": d["extraction"]["demographics"]["age"]["age_years"]}
-            for d in docs if d["extraction"]["demographics"]["age"]]
+    ages = []
+    for d in docs:
+        a = d["extraction"]["demographics"]["age"]
+        if a:   # ages of 90+ are generalised to a band by de-identification: keep the band, not "missing"
+            ages.append({"document_id": d["document_id"], "age_years": a["age_years"],
+                         **({"band": a["band"]} if a.get("band") else {})})
 
     meds: dict[str, dict] = {}
     for d in docs:

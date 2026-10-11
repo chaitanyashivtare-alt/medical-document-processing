@@ -101,45 +101,86 @@ def extract_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *
             "missing_fields": dict(sorted(missing.items())), "output_dir": str(out)}
 
 
-def build_records_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *,
-                        key: str | None = None) -> dict:
-    """Stage 4: ingest -> de-identify -> extract -> one pseudonymous JSON per patient.
+def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
+                      key: str | None = None) -> list[dict]:
+    """De-identify + extract each document and store one item file per document.
 
-    The patient ID comes from the original text's MRN (in memory only). When the MRN is
-    known it also seeds the date shift, so dates stay consistent across a patient's documents.
+    An item holds the pseudonymous patient ID, how it was derived, and the extraction
+    (no raw text, no identifiers). Items are what patient records are rebuilt from, so
+    documents can be added later without reprocessing the old ones.
     """
     from .extraction import ClinicalExtractor
-    from .records import build_patient_records, derive_linkage
+    from .records import derive_linkage
 
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
+    items_path = Path(items_dir)
+    items_path.mkdir(parents=True, exist_ok=True)
     extractor = ClinicalExtractor()
     items: list[dict] = []
-    for doc in batch.documents:
-        link_box: dict = {}
+    for doc in documents:
+        box: dict = {}
 
-        def seed(text, findings, _doc=doc, _box=link_box):
+        def seed(text, findings, _doc=doc, _box=box):
             _box["link"] = derive_linkage(text, findings, _doc.document_id, key=key)
             return _box["link"].patient_id
 
         res = deid.run(doc.text, shift_seed=seed)
-        link = link_box["link"]
+        link = box["link"]
         rec = extractor.extract(res.text, document_id=doc.document_id,
                                 dates_shifted=deid.date_policy == "shift")
         rec["privacy"] = {"deidentified": True, "date_policy": deid.date_policy,
                           "residual_check": res.residual.status}
-        items.append({"document_id": doc.document_id, "patient_id": link.patient_id,
-                      "linked_by": link.linked_by, "link_warning": link.warning,
-                      "extraction": rec, "privacy": rec["privacy"]})
-    records = build_patient_records(items)
+        item = {"document_id": doc.document_id, "patient_id": link.patient_id,
+                "linked_by": link.linked_by, "link_warning": link.warning,
+                "source_type": doc.source_type, "extraction": rec, "privacy": rec["privacy"]}
+        (items_path / f"{doc.document_id}.json").write_text(
+            json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
+        items.append(item)
+    return items
+
+
+def load_items(items_dir: str | Path) -> list[dict]:
+    return [json.loads(p.read_text(encoding="utf-8"))
+            for p in sorted(Path(items_dir).glob("DOC-*.json"))]
+
+
+def rebuild_patients(items_dir: str | Path, patients_dir: str | Path) -> list[dict]:
+    """Regroup ALL stored items into patient records (replaces the previous files)."""
+    from .records import build_patient_records
+
+    out = Path(patients_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    records = build_patient_records(load_items(items_dir))
+    for old in out.glob("PT*.json"):
+        old.unlink()
     for rec in records:
         (out / f"{rec['patient_id']}.json").write_text(
             json.dumps(rec, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
+    return records
+
+
+def build_records_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *,
+                        key: str | None = None, items_dir: str | Path | None = None,
+                        append: bool = False) -> dict:
+    """Stage 4: ingest -> de-identify -> extract -> one pseudonymous JSON per patient.
+
+    The patient ID comes from the original text's MRN (in memory only). When the MRN is
+    known it also seeds the date shift, so dates stay consistent across a patient's documents.
+    Per-document items are stored next to the patient folder (`doc_items`) so the API can
+    add documents later.
+    """
+    out = Path(out_dir)
+    items_dir = Path(items_dir) if items_dir else out.parent / "doc_items"
+    if not append and items_dir.is_dir():     # a fresh run replaces earlier results
+        for old in items_dir.glob("DOC-*.json"):
+            old.unlink()
+    process_documents(batch.documents, deid, items_dir, key=key)
+    records = rebuild_patients(items_dir, out)
     linked = [r for r in records if r["linked_by"] == "mrn_exact"]
-    return {"documents": len(items), "failed_at_intake": len(batch.failures),
+    return {"documents": sum(r["document_count"] for r in records),
+            "failed_at_intake": len(batch.failures),
             "patient_records": len(records),
             "records_linked_by_mrn": len(linked),
             "records_with_multiple_documents": sum(1 for r in records if r["document_count"] > 1),
-            "documents_not_linked": sum(1 for r in records if r["linked_by"] == "none" for _ in r["document_ids"]),
+            "documents_not_linked": sum(r["document_count"] for r in records if r["linked_by"] == "none"),
             "records_with_warnings": sum(1 for r in records if r["warnings"]),
             "output_dir": str(out)}
