@@ -1,4 +1,4 @@
-/* Medical Document Processing: web interface.
+/* MedSecure: web interface.
    Everything is built with textContent / DOM nodes (never innerHTML), so document-derived
    strings cannot inject markup. No external scripts, fonts or requests. */
 "use strict";
@@ -56,6 +56,18 @@ async function api(path, opts = {}) {
 const getJSON = async (p) => (await api(p)).json();
 const can = (c) => me && me.capabilities.includes(c);
 
+// ---------------------------------------------------------------- brand
+function logo(size = 36, onDark = true) {
+  const g = svg("svg", { class: "logo", width: size, height: Math.round(size * 1.1), viewBox: "0 0 40 44", role: "img", "aria-label": "MedSecure logo" },
+    svg("path", { d: "M20 2 L36 8 V22 C36 32 29 39 20 42 C11 39 4 32 4 22 V8 Z", fill: onDark ? "#ffffff" : "#0f2a4a" }),
+    svg("path", { d: "M17 12h6v7h7v6h-7v7h-6v-7h-7v-6h7z", fill: onDark ? "#0f2a4a" : "#ffffff" }),
+    svg("circle", { cx: 20, cy: 22, r: 2.2, fill: "#d9a21b" }));
+  return g;
+}
+function wordmark(cls = "") {
+  return h("span", { class: "wordmark " + cls }, h("b", {}, "Med"), "Secure");
+}
+
 // ---------------------------------------------------------------- sign in
 function renderSignIn(message) {
   const err = h("p", { class: "err", role: "alert" }, message || "");
@@ -75,12 +87,20 @@ function renderSignIn(message) {
       pass.value = "";
     }
   } },
-  h("div", {}, h("h1", {}, "Medical document processing"),),
-  h("p", { class: "sub" }, "De-identified clinical records and analytics. Sign in with the account your administrator created."),
+  h("h2", {}, "Sign in"),
+  h("p", { class: "sub" }, "Use the account your administrator created for you."),
   h("div", {}, h("label", { for: "u" }, "Username"), user),
   h("div", {}, h("label", { for: "p" }, "Password"), pass),
   err, btn);
-  put(root, h("div", { class: "signin" }, form));
+  const point = (t, d) => h("li", {}, h("b", {}, t), h("span", {}, d));
+  const side = h("section", { class: "signin-brand" },
+    h("div", { class: "lockup" }, logo(54), h("div", {}, wordmark("big"), h("small", {}, "Protected clinical document analytics"))),
+    h("ul", { class: "points" },
+      point("Identifiers removed", "Names, contacts and IDs are stripped before anything is analysed."),
+      point("Role-based access", "Analysts see aggregates; clinicians see pseudonymous records."),
+      point("Every access logged", "A tamper-evident audit trail records who viewed what.")),
+    h("p", { class: "demo-note" }, "Demonstration environment: synthetic patient data only."));
+  put(root, h("div", { class: "signin" }, side, h("div", { class: "signin-form" }, form)));
   user.focus();
 }
 
@@ -94,18 +114,26 @@ const NAV = [
 const ROLE_NAME = { admin: "Administrator", clinician: "Clinician", analyst: "Analyst" };
 
 function shell(active, content) {
-  const nav = h("nav", { class: "nav", "aria-label": "Main" },
+  const tabs = h("nav", { class: "tabs", "aria-label": "Main" },
     NAV.filter((n) => can(n.need)).map((n) =>
       h("a", { href: n.hash, "aria-current": n.hash === active ? "page" : false }, n.label)));
-  const rail = h("aside", { class: "rail" },
-    h("div", { class: "brand" }, "Medical document processing", h("small", {}, "De-identified records")),
-    nav,
-    h("div", { class: "who" }, h("strong", {}, me.username), ROLE_NAME[me.role],
-      h("div", {}, h("button", { type: "button", onclick: async () => {
-        try { await api("/api/logout", { method: "POST" }); } catch (_) { /* already signed out */ }
-        me = null; renderSignIn();
-      } }, "Sign out"))));
-  put(root, h("div", { class: "shell" }, rail, h("main", { class: "main", id: "main" }, content)));
+  const top = h("header", { class: "topbar" },
+    h("div", { class: "topbar-in" },
+      h("a", { class: "brand", href: "#/overview", "aria-label": "MedSecure home" }, logo(34),
+        h("span", { class: "brandtext" }, wordmark(), h("small", {}, "Protected clinical document analytics"))),
+      h("div", { class: "badges", "aria-label": "Protections in force" },
+        h("span", {}, "Identifiers removed"), h("span", {}, "Small groups hidden"), h("span", {}, "Access audited")),
+      h("div", { class: "who" },
+        h("span", { class: "avatar", "aria-hidden": "true" }, me.username.charAt(0).toUpperCase()),
+        h("div", { class: "whotext" }, h("strong", {}, me.username), h("small", {}, ROLE_NAME[me.role])),
+        h("button", { type: "button", onclick: async () => {
+          try { await api("/api/logout", { method: "POST" }); } catch (_) { /* already signed out */ }
+          me = null; renderSignIn();
+        } }, "Sign out"))),
+    h("div", { class: "tabsbar" }, h("div", { class: "tabs-in" }, tabs)));
+  const foot = h("footer", { class: "foot" },
+    "MedSecure · demonstration with synthetic data · descriptive statistics only, not diagnostic or clinical advice");
+  put(root, h("div", { class: "shell" }, top, h("main", { class: "main", id: "main", tabindex: "-1" }, content), foot));
 }
 
 function pageHead(title, sub, actions) {
@@ -118,9 +146,9 @@ function download(name, label, primary) {
 }
 
 // ---------------------------------------------------------------- charts
-function hbars(rows, { nameKey = "name", valueKey = "patients", limit = 10 } = {}) {
+function hbars(rows, { nameKey = "name", valueKey = "patients", limit = 10, suffix = "", max: fixedMax = null, text = null } = {}) {
   const shown = rows.slice(0, limit);
-  const max = Math.max(1, ...shown.map((r) => (typeof r[valueKey] === "number" ? r[valueKey] : 0)));
+  const max = fixedMax || Math.max(1, ...shown.map((r) => (typeof r[valueKey] === "number" ? r[valueKey] : 0)));
   if (!shown.length) return h("p", { class: "empty" }, "Nothing to show yet.");
   return h("div", { class: "hbars" }, shown.map((r) => {
     const v = r[valueKey];
@@ -129,8 +157,80 @@ function hbars(rows, { nameKey = "name", valueKey = "patients", limit = 10 } = {
     return h("div", { class: "hbar" },
       h("span", { class: "name", title: r[nameKey] }, r[nameKey]),
       h("div", { class: "track" }, fill),
-      h("span", { class: "val" + (isHidden(v) ? " hid" : "") }, isHidden(v) ? v : fmt(v)));
+      h("span", { class: "val" + (isHidden(v) ? " hid" : "") }, isHidden(v) ? v : (text ? text(r) : fmt(v) + suffix)));
   }));
+}
+
+// ring: share of a whole (used for the identifier-check figure)
+function ring(part, whole, label) {
+  const r = 26, c = 2 * Math.PI * r, frac = whole ? Math.min(1, part / whole) : 0;
+  return svg("svg", { class: "ring", viewBox: "0 0 64 64", width: 64, height: 64, role: "img", "aria-label": label },
+    svg("circle", { cx: 32, cy: 32, r, fill: "none", stroke: "#e3e9f0", "stroke-width": 8 }),
+    svg("circle", { cx: 32, cy: 32, r, fill: "none", stroke: frac === 1 ? "#1d7a52" : "#b9770e", "stroke-width": 8,
+      "stroke-dasharray": `${c * frac} ${c}`, "stroke-linecap": "butt", transform: "rotate(-90 32 32)" }));
+}
+
+// CSP forbids style attributes, so colours are applied through the style object
+function swatch(color) { const el = h("i", {}); el.style.background = color; return el; }
+const DONUT_COLORS = ["#0f2a4a", "#2f7fb0", "#8cb8d6", "#a9b4be"];
+function donut(rows, centerLabel) {
+  const shown = rows.filter((r) => typeof r.patients === "number");
+  const hiddenRows = rows.filter((r) => isHidden(r.patients));
+  const total = shown.reduce((t, r) => t + r.patients, 0) || 1;
+  const R = 44, C = 2 * Math.PI * R;
+  const g = svg("svg", { class: "donut", viewBox: "0 0 120 120", role: "img", "aria-label": centerLabel + ": " + shown.map((r) => `${r.name} ${r.patients}`).join(", ") });
+  g.append(svg("circle", { cx: 60, cy: 60, r: R, fill: "none", stroke: "#e3e9f0", "stroke-width": 16 }));
+  let off = 0;
+  shown.forEach((r, i) => {
+    const len = C * r.patients / total;
+    g.append(svg("circle", { cx: 60, cy: 60, r: R, fill: "none", stroke: DONUT_COLORS[i % DONUT_COLORS.length], "stroke-width": 16,
+      "stroke-dasharray": `${len} ${C - len}`, "stroke-dashoffset": -off, transform: "rotate(-90 60 60)" }));
+    off += len;
+  });
+  g.append(svg("text", { x: 60, y: 58, "text-anchor": "middle", class: "dn" }, fmt(total)));
+  g.append(svg("text", { x: 60, y: 73, "text-anchor": "middle", class: "dl" }, "patients"));
+  const legend = h("ul", { class: "dlegend" }, shown.map((r, i) =>
+    h("li", {}, swatch(DONUT_COLORS[i % DONUT_COLORS.length]), h("span", {}, r.name),
+      h("b", {}, `${fmt(r.patients)} (${Math.round(100 * r.patients / total)}%)`))),
+    hiddenRows.map((r) => h("li", {}, h("i", { class: "hatch" }), h("span", {}, r.name), h("b", { class: "hid" }, r.patients))));
+  return h("div", { class: "donutwrap" }, g, legend);
+}
+
+// heatmap: rows x columns of patient counts, darker = more patients; "<5" cells are hatched
+function heatmap(colLabels, rows, { first = "Diagnosis", unit = "" } = {}) {
+  const nums = rows.flatMap((r) => r.cells).filter((v) => typeof v === "number");
+  const max = Math.max(1, ...nums);
+  const body = rows.map((r) => h("tr", {},
+    h("th", { scope: "row", class: "rowlab" }, r.name, h("small", {}, `${fmt(r.total)} patients`)),
+    r.cells.map((v) => {
+      if (isHidden(v)) return h("td", { class: "hm hid", title: "Fewer than 5 patients: hidden" }, v);
+      const t = v / max;
+      const td = h("td", { class: "hm" + (t > 0.55 ? " dark" : "") }, v === 0 ? "–" : fmt(v));
+      td.style.background = `rgba(15,42,74,${(0.06 + 0.78 * t).toFixed(2)})`;
+      return td;
+    })));
+  return h("div", { class: "tablewrap" }, h("table", { class: "heat" },
+    h("thead", {}, h("tr", {}, h("th", {}, first), colLabels.map((c) => h("th", { class: "num" }, c + unit)))),
+    h("tbody", {}, body)));
+}
+
+// 100% bar per row split in two groups (counts shown; hidden group hatched)
+function splitBars(groups, rows) {
+  const color = ["#0f2a4a", "#6aa6cb"];
+  return h("div", { class: "splits" },
+    h("div", { class: "splitkey" }, groups.map((g, i) => h("span", {}, swatch(color[i]), cap(g)))),
+    rows.map((r) => {
+      const nums = r.cells.map((v) => (typeof v === "number" ? v : 2.5));
+      const tot = nums.reduce((a, b) => a + b, 0) || 1;
+      const bar = h("div", { class: "splitbar" }, r.cells.map((v, i) => {
+        const seg = h("div", { class: isHidden(v) ? "hidden" : "", title: `${cap(groups[i])}: ${v}` });
+        seg.style.width = (100 * nums[i] / tot) + "%";
+        if (!isHidden(v)) seg.style.background = color[i];
+        return seg;
+      }));
+      return h("div", { class: "splitrow" }, h("span", { class: "name", title: r.name }, r.name), bar,
+        h("span", { class: "splitnums" }, r.cells.map((v) => (isHidden(v) ? v : fmt(v))).join(" / ")));
+    }));
 }
 
 function columns(rows, { nameKey = "group", valueKey = "patients" } = {}) {
@@ -151,23 +251,42 @@ function band(title, sub, ...body) {
 
 function losBlock(l) {
   if (l.median == null) return h("p", { class: "empty" }, cap(l.note || "Not available."));
-  const row = (label, v) => h("div", { class: "kv" }, h("span", {}, label), h("b", {}, fmt(v) + " days"));
+  const row = (label, v) => h("div", { class: "kv" }, h("span", {}, label), h("b", {}, fmt(v) + (v === 1 ? " day" : " days")));
   return h("div", { class: "kvs" }, row("Median", l.median), row("Shortest", l.min), row("Longest", l.max),
     h("p", { class: "muted" }, `${fmt(l.encounters_with_value)} of ${fmt(l.encounters)} encounters state both dates.`));
 }
 
 // ---------------------------------------------------------------- overview
+function treatmentBlock(rows) {
+  if (!rows.length) return h("p", { class: "empty" }, "No diagnosis reaches the minimum group size yet.");
+  return h("div", { class: "treat" }, rows.map((r) => h("div", { class: "treatrow" },
+    h("div", { class: "tdx" }, r.diagnosis, h("small", {}, `${fmt(r.patients)} patients`)),
+    r.medications.length ? hbars(r.medications, { valueKey: "percent", suffix: "%", max: 100, text: (m) => `${Math.round(m.percent)}%` }) :
+      h("p", { class: "muted" }, "No medicine reaches the minimum group size."))));
+}
+
 async function viewOverview() {
   shell("#/overview", h("p", { class: "empty" }, "Loading…"));
   const a = await getJSON("/api/analytics");
   const t = a.totals, p = a.processing || {};
+  const flagged = p.documents_flagged_for_review ?? 0;
+  const clean = p.documents_residual_clean ?? (t.documents - flagged);
+
   const figures = h("div", { class: "figures" },
     h("div", { class: "figure" }, h("b", {}, fmt(t.patients)), h("span", {}, "Patients")),
     h("div", { class: "figure" }, h("b", {}, fmt(t.documents)), h("span", {}, "Documents processed")),
     h("div", { class: "figure" }, h("b", {}, isHidden(t.patients_with_multiple_documents) ? t.patients_with_multiple_documents : fmt(t.patients_with_multiple_documents)),
       h("span", {}, "Patients with several documents")),
-    h("div", { class: "figure" + (p.documents_flagged_for_review ? " alert" : "") },
-      h("b", {}, fmt(p.documents_flagged_for_review ?? 0)), h("span", {}, "Documents flagged for manual review")));
+    h("div", { class: "figure" + (flagged ? " alert" : "") },
+      h("b", {}, fmt(flagged)), h("span", {}, "Documents flagged for manual review")));
+
+  const privacy = h("section", { class: "assure" },
+    h("div", { class: "assure-ring" }, ring(clean, t.documents, `${clean} of ${t.documents} documents passed the identifier check`),
+      h("div", {}, h("b", {}, `${fmt(clean)} of ${fmt(t.documents)}`), h("span", {}, "documents passed the identifier check"))),
+    h("ul", { class: "assure-list" },
+      h("li", {}, h("b", {}, "Identifiers removed"), h("span", {}, "Names, contacts, IDs and addresses are replaced by placeholders.")),
+      h("li", {}, h("b", {}, `Groups under ${a.min_cell_size} hidden`), h("span", {}, "Small counts show as “<" + a.min_cell_size + "” so no one can be singled out.")),
+      h("li", {}, h("b", {}, "Pseudonymous patients"), h("span", {}, "Records are linked by an exact record number, never by name."))));
 
   const labs = a.lab_summary.filter((l) => !isHidden(l.patients));
   const labTable = labs.length ? h("div", { class: "tablewrap" }, h("table", {},
@@ -182,6 +301,11 @@ async function viewOverview() {
       h("td", {}, l.with_stated_range ? `${l.outside_stated_range} of ${l.with_stated_range}` : (l.note || "No range printed"))))))) :
     h("p", { class: "empty" }, "No lab test reaches the minimum group size yet.");
 
+  const abnormal = labs.filter((l) => l.with_stated_range).map((l) => ({
+    name: l.test, patients: Math.round(100 * l.outside_stated_range / l.with_stated_range),
+    outside: l.outside_stated_range, of: l.with_stated_range }))
+    .sort((x, y) => y.patients - x.patients);
+
   const completeness = a.missing_fields.map((m) => ({ name: cap(m.field.replace(/_/g, " ")), patients: m.patients_missing }));
 
   shell("#/overview", [
@@ -189,14 +313,23 @@ async function viewOverview() {
       [download("analytics.xlsx", "Download Excel", true), download("cohort_summary.pdf", "Download PDF summary"), download("analytics.json", "Download JSON"),
        can("export_patient_level") && download("patients_master.csv", "Download patient table (CSV)")]),
     figures,
+    privacy,
     h("div", { class: "cols" },
       band("Most common diagnoses", "Patients with the diagnosis stated", hbars(a.diagnoses, { limit: 10 })),
       band("Most prescribed medications", "Patients, any document", hbars(a.medications, { limit: 10 }))),
     h("div", { class: "gap" }),
     h("div", { class: "cols" },
       band("Age groups", "Age as stated in the record", columns(a.age_groups)),
-      band("Gender", "As stated", hbars(a.gender.map((g) => ({ name: cap(g.group), patients: g.patients })))),
+      band("Gender", "As stated in the record", donut(a.gender.map((g) => ({ name: cap(g.group), patients: g.patients })), "Gender")),
       band("Data completeness", "Patients with the field missing in every document", hbars(completeness, { limit: 8 }))),
+    h("div", { class: "gap" }),
+    h("h2", { class: "sectitle" }, "Deeper analysis"),
+    h("div", { class: "cols wide" },
+      band("Diagnosis by age group", "Patients per cell; darker means more patients, hatched cells hold fewer than " + a.min_cell_size,
+        heatmap(a.dx_by_age.age_groups, a.dx_by_age.rows)),
+      band("Diagnosis by gender", "Female / male patients with the diagnosis", splitBars(a.dx_by_gender.groups, a.dx_by_gender.rows))),
+    h("div", { class: "gap" }),
+    band("Medicines taken with each diagnosis", "Share of patients with the diagnosis whose documents list the medicine (top four)", treatmentBlock(a.treatment_patterns)),
     h("div", { class: "gap" }),
     h("div", { class: "cols" },
       band("Most common symptoms", "Patients with the symptom stated", hbars(a.symptoms, { limit: 8 })),
@@ -204,7 +337,10 @@ async function viewOverview() {
       band("Length of stay", "Admission to discharge, from documents that state both", losBlock(a.length_of_stay))),
     h("div", { class: "gap" }),
     band("Laboratory results", "Only tests with enough patients to report", labTable),
-    h("p", { class: "muted" }, a.notes.join(" ")),
+    band("Results outside the printed range", "Share of results outside the range printed in the document",
+      abnormal.length ? h("div", { class: "wideval" }, hbars(abnormal, { limit: 8, max: 100, text: (r) => `${r.patients}% (${r.outside}/${r.of})` })) :
+        h("p", { class: "empty" }, "No test has a printed reference range yet.")),
+    h("p", { class: "notes" }, a.notes.join(" ")),
   ]);
 }
 

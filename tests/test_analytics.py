@@ -151,3 +151,21 @@ def test_age_90_plus_band_is_not_unknown():
     groups = {g["group"]: g["patients"] for g in a["age_groups"]}
     assert groups["90+"] == 1 and groups.get("unknown", 0) == 0
     assert "age" not in {m["field"] for m in a["missing_fields"]}
+
+
+def test_cross_analytics_suppress_small_cells_and_skip_rare_diagnoses():
+    recs = ([rec(f"PT-M{i}", dx=("Asthma",), meds=("Salbutamol",), age=45, gender="male") for i in range(6)]
+            + [rec(f"PT-F{i}", dx=("Asthma",), meds=("Salbutamol", "Prednisolone"), age=25, gender="female") for i in range(3)]
+            + [rec("PT-R", dx=("Rare disease",), meds=("RareDrug",), age=95)])
+    a = compute_analytics(recs, min_cell=5)
+    # a diagnosis below the minimum group size never appears in the cross tables
+    assert [r["name"] for r in a["dx_by_age"]["rows"]] == ["Asthma"]
+    row = a["dx_by_age"]["rows"][0]
+    assert row["total"] == 9
+    assert dict(zip(a["dx_by_age"]["age_groups"], row["cells"]))["40-59"] == 6
+    assert dict(zip(a["dx_by_age"]["age_groups"], row["cells"]))["18-39"] == "<5"       # 3 patients hidden
+    assert a["dx_by_gender"]["rows"][0]["cells"] == ["<5", 6]                             # female 3 hidden, male 6
+    treat = a["treatment_patterns"][0]
+    assert treat["diagnosis"] == "Asthma" and treat["patients"] == 9
+    assert [m["name"] for m in treat["medications"]] == ["Salbutamol"]                   # Prednisolone: 3 < 5
+    assert "RareDrug" not in json.dumps(a["treatment_patterns"])

@@ -104,6 +104,34 @@ def _los_summary(values: list[int], k: int, encounters: int) -> dict:
             "mean": round(statistics.fmean(values), 1), "max": max(values), "note": None}
 
 
+def _cross_analytics(records: list[dict], k: int, top_dx: int = 6, top_meds: int = 4) -> dict:
+    """Relationships between facts. Every cell is a patient count and goes through the same
+    small-cell suppression; a diagnosis that cannot reach `k` patients is left out of these
+    tables instead of being listed with a hidden number."""
+    dx_sets = [{d["name"] for d in r["diagnoses"] if d["certainty"] == "stated"} for r in records]
+    totals = Counter(name for s in dx_sets for name in s)
+    common = [name for name, c in sorted(totals.items(), key=lambda x: (-x[1], x[0].lower()))
+              if c >= k][:top_dx]
+    ages = [patient_age_group(r) for r in records]
+    sexes = [(r["demographics"]["gender"] or {}).get("value", "unknown") for r in records]
+    med_sets = [{m["name"] for m in r["medications"]} for r in records]
+
+    age_rows, sex_rows, treat_rows = [], [], []
+    for name in common:
+        idx = [i for i, s in enumerate(dx_sets) if name in s]
+        age_rows.append({"name": name, "total": totals[name], "cells": [
+            _supp(sum(1 for i in idx if ages[i] == g), k) for g in AGE_GROUPS]})
+        sex_rows.append({"name": name, "total": totals[name], "cells": [
+            _supp(sum(1 for i in idx if sexes[i] == g), k) for g in ("female", "male")]})
+        meds = Counter(m for i in idx for m in med_sets[i])
+        top = [{"name": m, "patients": c, "percent": round(100 * c / totals[name], 1)}
+               for m, c in sorted(meds.items(), key=lambda x: (-x[1], x[0].lower())) if c >= k][:top_meds]
+        treat_rows.append({"diagnosis": name, "patients": totals[name], "medications": top})
+    return {"dx_by_age": {"age_groups": list(AGE_GROUPS), "rows": age_rows},
+            "dx_by_gender": {"groups": ["female", "male"], "rows": sex_rows},
+            "treatment_patterns": treat_rows}
+
+
 def compute_analytics(records: list[dict], *, min_cell: int = DEFAULT_MIN_CELL,
                       processing: dict | None = None) -> dict:
     k = min_cell
@@ -156,6 +184,7 @@ def compute_analytics(records: list[dict], *, min_cell: int = DEFAULT_MIN_CELL,
         "symptoms": _ranked(symptoms, k, n),
         "procedures": _ranked(procedures, k, n),
         "length_of_stay": _los_summary(los, k, sum(len(r["encounters"]) for r in records)),
+        **_cross_analytics(records, k),
         "documents_per_patient": [{"documents": d, "patients": _supp(c, k)}
                                   for d, c in sorted(doc_counts.items())],
         "lab_summary": _lab_summary(lab_rows, k),
