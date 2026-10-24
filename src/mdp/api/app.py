@@ -1,7 +1,8 @@
 """FastAPI application: authentication, role-based endpoints, audit log, static web UI.
 
 Roles
-  admin      everything: upload, processing status, audit log, patients, analytics, exports
+  admin      everything: upload, processing status, audit log, patients, analytics, exports,
+             and the care-team view (patient name, doctor, nurse, lab staff)
   clinician  pseudonymous patient records, analytics, exports
   analyst    aggregate analytics only (small counts hidden); no patient-level data
 Every access to patient-level data and every export is written to the audit log.
@@ -33,7 +34,8 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 PATIENT_ROLES = ("admin", "clinician")
 ALL_ROLES = ("admin", "clinician", "analyst")
 CAPABILITIES = {
-    "admin": ["analytics", "patients", "export_aggregates", "export_patient_level", "upload", "processing", "audit"],
+    "admin": ["analytics", "patients", "export_aggregates", "export_patient_level", "upload", "processing", "audit",
+              "identities"],
     "clinician": ["analytics", "patients", "export_aggregates", "export_patient_level"],
     "analyst": ["analytics", "export_aggregates"],
 }
@@ -156,6 +158,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {**rec, "summary": ws.summary(rec)}
 
     # ---------------- admin ----------------
+    @app.get("/api/patients/{patient_id}/identity")
+    def patient_identity(patient_id: str, user: dict = Depends(require("admin"))):
+        if ws.patient(patient_id) is None:
+            raise HTTPException(404, "No such patient record.")
+        audit.write(user["username"], user["role"], "view_identity", patient_id)
+        return ws.identity(patient_id)
+
+    @app.get("/api/identities")
+    def identities(user: dict = Depends(require("admin"))):
+        audit.write(user["username"], user["role"], "view_identities")
+        return {"patients": ws.identities()}
+
     @app.get("/api/processing")
     def processing(user: dict = Depends(require("admin"))):
         return ws.processing(include_ids=True)

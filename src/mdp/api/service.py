@@ -13,6 +13,7 @@ from ..analytics import compute_analytics
 from ..analytics.compute import patient_age_group
 from ..analytics.export import export_all
 from ..intake import IntakeError
+from ..records import IdentityVault
 
 PATIENT_ID_RE = re.compile(r"^PTU?-[0-9A-F]{12}$")
 MAX_UPLOAD_FILES = 20
@@ -36,6 +37,8 @@ class Settings:
     def users_file(self) -> Path: return self.data_dir / "users.json"
     @property
     def audit_file(self) -> Path: return self.data_dir / "audit.log"
+    @property
+    def vault_file(self) -> Path: return self.data_dir / "identity_vault.json"
 
 
 class Workspace:
@@ -45,6 +48,7 @@ class Workspace:
         self._records: list[dict] = []
         self._deid = None
         self._lock = threading.Lock()
+        self.vault = IdentityVault(settings.vault_file)
 
     # ---------------- reading ----------------
     def records(self) -> list[dict]:
@@ -85,6 +89,13 @@ class Workspace:
                 rows.append(s)
         rows.sort(key=lambda x: x["patient_id"])
         return {"total": len(rows), "offset": offset, "limit": limit, "items": rows[offset:offset + limit]}
+
+    def identity(self, patient_id: str) -> dict:
+        """Administrator-only: names of the patient and care team (see records/care_team.py)."""
+        return self.vault.for_patient(patient_id)
+
+    def identities(self) -> dict:
+        return self.vault.overview()
 
     def items(self) -> list[dict]:
         if not self.s.items_dir.is_dir():
@@ -161,7 +172,8 @@ class Workspace:
         processed = []
         if accepted:
             with self._lock:
-                items = process_documents(accepted, self._deidentifier(), self.s.items_dir, key=self.s.secret)
+                items = process_documents(accepted, self._deidentifier(), self.s.items_dir, key=self.s.secret,
+                                  vault=self.vault)
                 rebuild_patients(self.s.items_dir, self.s.patients_dir)
             processed = [{"document_id": it["document_id"], "patient_id": it["patient_id"],
                           "linked_by": it["linked_by"], "residual_check": it["privacy"]["residual_check"],

@@ -247,3 +247,5 @@ tbody tr.link:focus-visible { outline-offset: -3px; }
 @media (max-width: 860px) { .assure { grid-template-columns: 1fr; } .cols.wide { grid-template-columns: 1fr; } }
 
 .wideval .hbar { grid-template-columns: minmax(160px, 28%) 1fr 7rem; }
+
+td.mono { white-space: nowrap; }

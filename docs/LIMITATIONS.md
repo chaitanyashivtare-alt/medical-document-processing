@@ -100,3 +100,19 @@ the same patient unless an exact record-number match says so.
 - There is no OCR: scanned PDFs are rejected with `NEEDS_OCR`.
 - The web UI has had automated screenshots and API tests, not an accessibility audit or a
   review on every browser.
+
+## Care-team view (administrators only)
+
+- Administrators can see the patient name, doctor, nurse and lab staff of a patient. This is
+  the one place the system keeps direct identifiers. They are read from the ORIGINAL text, from
+  labelled lines only ("Patient Name:", "Attending Physician:", "Nurse:", "Lab Technician:"),
+  and stored in a separate file, `identity_vault.json`, never in document items, patient
+  records, analytics or exports.
+- Only the `admin` role can read it. Every view is written to the audit log. Clinicians and
+  analysts never receive names.
+- The vault holds personal data. Protect it like the original documents (access control,
+  encryption at rest, never commit it). It makes the "no names stored" statement untrue for
+  that one file; the de-identified outputs are unchanged.
+- A name is captured only if its line carries a recognised label; a role that is not written
+  in the document stays empty. Nothing is guessed. Documents processed before this feature
+  have no names until the records step is run again.

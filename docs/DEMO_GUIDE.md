@@ -86,7 +86,7 @@ Open VS Code in `C:\mnp`, terminal shows `(.venv) PS C:\mnp>`.
 git pull
 pip install -r requirements-dev.txt
 pip install -e .
-python -m pytest -q                       # expect: 138 passed
+python -m pytest -q                       # expect: 144 passed
 python scripts\generate_synthetic_pii.py  # only if data\synthetic is missing
 python scripts\make_sample_pdfs.py --n 10 --edge-cases
 python -m mdp.cli init-env                # skip if .env already exists
@@ -106,7 +106,7 @@ python -m mdp.cli init-users --force      # COPY the 3 passwords somewhere safe
 | 6 | Open one patient with two documents (command below) | `linked_by`, two `document_ids`, shifted dates, per-document labs | "Documents link only on an exact record number, never on a name." |
 | 7 | `python -m mdp.cli analytics` then open `data\output\analytics\analytics.xlsx` and `cohort_summary.pdf` | Diagnoses, age groups, `<5` cells | "Counts under 5 are hidden so a rare case cannot point at a person." |
 | 8 | `python -m mdp.cli serve` -> http://127.0.0.1:8000 | Sign in as analyst, then clinician, then admin | See section 5. |
-| 9 | `python -m pytest -q` | `138 passed` | "Every stage has automated tests, including privacy tests." |
+| 9 | `python -m pytest -q` | `144 passed` | "Every stage has automated tests, including privacy tests." |
 
 Open a two-document patient quickly:
 

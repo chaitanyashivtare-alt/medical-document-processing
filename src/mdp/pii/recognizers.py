@@ -177,13 +177,23 @@ def _pattern_recognizers() -> list[PatternRecognizer]:
 _NAME_VALUE = rf"(?:{_TITLE}{_SP})?{_NAME_WORD}(?:{_SP}{_NAME_WORD}){{0,3}}"
 _REST = r"[^\n]+?"
 
+# Care-team labels. Shared with records/care_team.py so the names that are REMOVED from the
+# text are exactly the names that are captured for the administrator-only care-team view.
+DOCTOR_LABELS = (r"(?:Attending\s+Physician|Consultant|Referred\s+by|Referring\s+Doctor|Doctor|Surgeon|"
+                 r"Prescribed\s+by|Prescribing\s+Doctor|Treating\s+(?:Doctor|Physician)|"
+                 r"Assigned\s+Doctor|Primary\s+Physician)")
+NURSE_LABELS = r"(?:(?:Staff\s+|Ward\s+)?Nurse(?:\s+in\s+Charge)?|Nursing\s+Staff)"
+LAB_STAFF_LABELS = r"(?:Lab(?:oratory)?\s+(?:Assistant|Technician|Technologist))"
+
 # (label regex, entity, value regex). Values are matched at the start of the
 # text after the label; the rest of the line is left for other recognizers.
 LABEL_RULES: list[tuple[str, str, str]] = [
     (r"(?:Patient(?:'s)?\s+)?Name", "PERSON", _NAME_VALUE),
     (r"(?:Father|Mother|Spouse|Husband|Wife|Guardian|Parent)(?:'s)?\s+Name", "PERSON", _NAME_VALUE),
     (r"(?:Emergency\s+Contact|Next\s+of\s+Kin|Relative|Informant)", "PERSON", _NAME_VALUE),
-    (r"(?:Attending\s+Physician|Consultant|Referred\s+by|Referring\s+Doctor|Doctor|Surgeon)", "PERSON", _NAME_VALUE),
+    (DOCTOR_LABELS, "PERSON", _NAME_VALUE),
+    (NURSE_LABELS, "PERSON", _NAME_VALUE),
+    (LAB_STAFF_LABELS, "PERSON", _NAME_VALUE),
     (r"(?:Date\s+of\s+Birth|DOB|D\.O\.B\.?|Birth\s+Date)", "DATE_OF_BIRTH", rf"(?:{DATE_REGEX})"),
     (r"(?:Hospital|Clinic|Facility|Referring\s+Hospital|Institution)", "FACILITY", _REST),
     (r"(?:Address|Residence|Permanent\s+Address|Home\s+Address)", "ADDRESS", _REST),

@@ -102,20 +102,24 @@ def extract_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *
 
 
 def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
-                      key: str | None = None) -> list[dict]:
+                      key: str | None = None, vault=None) -> list[dict]:
     """De-identify + extract each document and store one item file per document.
 
     An item holds the pseudonymous patient ID, how it was derived, and the extraction
     (no raw text, no identifiers). Items are what patient records are rebuilt from, so
     documents can be added later without reprocessing the old ones.
+
+    If `vault` (an IdentityVault) is given, the care-team names written in the ORIGINAL
+    text are saved there, in a separate admin-only file. They never enter the items.
     """
     from .extraction import ClinicalExtractor
-    from .records import derive_linkage
+    from .records import derive_linkage, extract_care_team
 
     items_path = Path(items_dir)
     items_path.mkdir(parents=True, exist_ok=True)
     extractor = ClinicalExtractor()
     items: list[dict] = []
+    identities: dict[str, dict] = {}
     for doc in documents:
         box: dict = {}
 
@@ -124,7 +128,8 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
             return _box["link"].patient_id
 
         res = deid.run(doc.text, shift_seed=seed)
-        link = box["link"]
+        # the seed callback only runs for date_policy="shift"; otherwise derive the link here
+        link = box.get("link") or derive_linkage(doc.text, res.findings, doc.document_id, key=key)
         rec = extractor.extract(res.text, document_id=doc.document_id,
                                 dates_shifted=deid.date_policy == "shift")
         rec["privacy"] = {"deidentified": True, "date_policy": deid.date_policy,
@@ -135,6 +140,10 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
         (items_path / f"{doc.document_id}.json").write_text(
             json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
         items.append(item)
+        if vault is not None:
+            identities[doc.document_id] = {"patient_id": link.patient_id, **extract_care_team(doc.text)}
+    if vault is not None:
+        vault.put_many(identities)
     return items
 
 
@@ -173,7 +182,11 @@ def build_records_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | P
     if not append and items_dir.is_dir():     # a fresh run replaces earlier results
         for old in items_dir.glob("DOC-*.json"):
             old.unlink()
-    process_documents(batch.documents, deid, items_dir, key=key)
+    from .records import IdentityVault
+    vault = IdentityVault(out.parent / "identity_vault.json")
+    if not append:
+        vault.clear()
+    process_documents(batch.documents, deid, items_dir, key=key, vault=vault)
     records = rebuild_patients(items_dir, out)
     linked = [r for r in records if r["linked_by"] == "mrn_exact"]
     return {"documents": sum(r["document_count"] for r in records),

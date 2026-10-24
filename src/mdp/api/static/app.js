@@ -350,16 +350,23 @@ async function viewPatients() {
   const input = h("input", { type: "search", id: "q", placeholder: "Search by patient ID, diagnosis or medication", value: listState.q, "aria-label": "Search patients" });
   const body = h("div", {}, h("p", { class: "empty" }, "Loading…"));
   shell("#/patients", [
-    pageHead("Patient records", "Each record is pseudonymous: a stable ID derived from the medical record number, with no names or contact details."),
+    pageHead("Patient records", can("identities")
+      ? "Records are pseudonymous. As an administrator you also see the patient and doctor names; each view is recorded in the audit log."
+      : "Each record is pseudonymous: a stable ID derived from the medical record number, with no names or contact details."),
     h("div", { class: "band" }, h("div", { class: "maxw" }, input), h("div", { class: "gap-s" }), body)]);
   let timer;
+  const care = can("identities");   // administrators also see patient name and doctor
+  let who = {};
+  if (care) { try { who = (await getJSON("/api/identities")).patients; } catch (_) { who = {}; } }
   const load = async () => {
     const r = await getJSON("/api/patients?limit=200&q=" + encodeURIComponent(listState.q));
     put(body, r.items.length ? h("div", { class: "tablewrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, ["Patient", "Age", "Gender", "Documents", "Diagnoses", "Medications", "Labs outside range", "Warnings"].map((c) => h("th", {}, c)))),
+      h("thead", {}, h("tr", {}, [...(care ? ["Name", "Doctor"] : []), "Patient", "Age", "Gender", "Documents", "Diagnoses", "Medications", "Labs outside range", "Warnings"].map((c) => h("th", {}, c)))),
       h("tbody", {}, r.items.map((s) => {
         const go = () => { location.hash = "#/patients/" + s.patient_id; };
+        const w = who[s.patient_id] || {};
         return h("tr", { class: "link", tabindex: "0", onclick: go, onkeydown: (e) => { if (e.key === "Enter") go(); } },
+          care && h("td", {}, w.patient_name || "–"), care && h("td", {}, (w.doctors || []).join(", ") || "–"),
           h("td", { class: "mono" }, s.patient_id), h("td", {}, s.age_years ?? (s.age_group !== "unknown" ? s.age_group : "–")), h("td", {}, s.gender ? cap(s.gender) : "–"),
           h("td", {}, s.document_count), h("td", {}, s.diagnoses.join(", ") || "–"), h("td", {}, s.medication_count),
           h("td", {}, s.abnormal_labs ? h("span", { class: "chip bad" }, s.abnormal_labs) : "0"),
@@ -454,6 +461,24 @@ async function viewPatient(id) {
   rec.warnings.forEach((w) => quality.push(h("div", { class: "notice warn" }, w.replace(/_/g, " "))));
   const missing = rec.missing_in_all_documents.map((f) => cap(f.replace(/_/g, " ")));
 
+  const careBox = h("div", {});
+  const names = (a) => (a && a.length ? a.join(", ") : "Not stated");
+  const fillCare = async () => {
+    try {
+      const c = await getJSON("/api/patients/" + encodeURIComponent(id) + "/identity");
+      put(careBox, band("Care team (administrators only)", "Identifiable. Every view is recorded in the audit log.", c.available ? [
+        h("dl", { class: "facts" },
+          h("div", {}, h("dt", {}, "Patient name"), h("dd", {}, c.patient_name || "Not stated")),
+          h("div", {}, h("dt", {}, "Doctor"), h("dd", {}, names(c.doctors))),
+          h("div", {}, h("dt", {}, "Nurse"), h("dd", {}, names(c.nurses))),
+          h("div", {}, h("dt", {}, "Lab staff"), h("dd", {}, names(c.lab_staff)))),
+        h("div", { class: "tablewrap" }, h("table", {},
+          h("thead", {}, h("tr", {}, ["Document", "Doctor", "Nurse", "Lab staff"].map((x) => h("th", {}, x)))),
+          h("tbody", {}, c.documents.map((d) => h("tr", {}, h("td", { class: "mono muted" }, d.document_id),
+            h("td", {}, names(d.doctors)), h("td", {}, names(d.nurses)), h("td", {}, names(d.lab_staff)))))))
+      ] : h("p", { class: "empty" }, "No names are stored for this patient. Documents processed before this feature need the records step run again.")));
+    } catch (ex) { if (ex.message !== "signed-out") put(careBox, h("div", { class: "notice bad" }, ex.message)); }
+  };
   shell("#/patients", [
     h("a", { class: "backlink", href: "#/patients" }, "← All patients"),
     h("div", { class: "pagehead" },
@@ -464,6 +489,7 @@ async function viewPatient(id) {
             rec.linked_by === "mrn_exact" ? "Linked by exact record number" : "Not linked to other documents")))),
     h("div", { class: "notice" }, "Statements below are extracted from the documents as written. They are not a diagnosis or clinical advice. Anything not written in a document is shown as missing."),
     ...quality,
+    can("identities") && careBox,
     band("Summary", null, h("dl", { class: "facts" },
       h("div", {}, h("dt", {}, "Diagnoses stated"), h("dd", {}, s.diagnoses.length)),
       h("div", {}, h("dt", {}, "Medications"), h("dd", {}, s.medication_count)),
@@ -484,6 +510,7 @@ async function viewPatient(id) {
         h("div", {}, h("dt", {}, "Identifier check"), h("dd", {}, rec.privacy.residual_check_all_clean ? "No leftover identifiers found" : "Needs manual review")),
         h("div", {}, h("dt", {}, "Date handling"), h("dd", {}, rec.privacy.date_policy === "shift" ? "Shifted" : "Removed")))),
   ]);
+  if (can("identities")) fillCare();
 }
 
 // ---------------------------------------------------------------- upload + processing (admin)
