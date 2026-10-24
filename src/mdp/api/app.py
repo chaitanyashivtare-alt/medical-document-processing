@@ -153,7 +153,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if rec is None:
             raise HTTPException(404, "No such patient record.")
         audit.write(user["username"], user["role"], "view_patient", patient_id)
-        return {**rec, "summary": ws.summary(rec)}
+        out = {**rec, "summary": ws.summary(rec)}
+        if user["role"] == "admin":                    # patient names: administrators only
+            names = ws.identity(patient_id)
+            if names:
+                out["patient_names"] = names
+        return out
 
     # ---------------- admin ----------------
     @app.get("/api/processing")

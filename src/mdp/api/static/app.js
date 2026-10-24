@@ -469,6 +469,10 @@ async function viewPatient(id) {
       h("div", {}, h("dt", {}, "Medications"), h("dd", {}, s.medication_count)),
       h("div", {}, h("dt", {}, "Lab results"), h("dd", {}, s.lab_result_count)),
       h("div", {}, h("dt", {}, "Labs outside printed range"), h("dd", {}, s.abnormal_labs)))),
+    ...(rec.patient_names ? [band("Patient name", "Visible to administrators only", h("p", {}, rec.patient_names.join(", ")))] : []),
+    band("Doctors", "Named as attending physician in the documents", (rec.clinicians || []).length ?
+      h("ul", {}, rec.clinicians.map((c) => h("li", {}, c.name, h("small", {}, ` · ${c.document_ids.length} document${c.document_ids.length === 1 ? "" : "s"}`)))) :
+      h("p", { class: "empty" }, "No doctor is named in the documents.")),
     band("Encounters", dates ? "Dates are shifted for privacy; the time between visits is preserved." : "Dates were removed for privacy.", h("div", { class: "visits" }, visits)),
     h("div", { class: "cols" },
       band("Diagnoses", "Hover a term to see its documents", termList(rec.diagnoses, "No diagnosis found.")),

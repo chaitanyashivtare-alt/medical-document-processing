@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-RECORD_SCHEMA_VERSION = "1.0"
+RECORD_SCHEMA_VERSION = "1.1"
 _TERM_FIELDS = ("diagnoses", "symptoms", "procedures", "past_history")
 _NOTICE = ("Pseudonymous record assembled from extracted statements. Documents are linked "
            "only by an exact medical record number. Not a diagnosis; missing values are null.")
@@ -30,6 +30,18 @@ def _terms(docs: list[dict], field: str) -> list[dict]:
     return [{"name": e["name"], "document_ids": e["document_ids"],
              "certainty": "stated" if "stated" in e["certainties"] else "uncertain"}
             for e in sorted(by_name.values(), key=lambda x: x["name"].lower())]
+
+
+def _clinicians(docs: list[dict]) -> list[dict]:
+    """Doctor names as written in each document (shown to administrators and clinicians)."""
+    by_name: dict[str, list[str]] = {}
+    for d in docs:
+        for name in d.get("people", {}).get("doctors", []):
+            ids = by_name.setdefault(name, [])
+            if d["document_id"] not in ids:
+                ids.append(d["document_id"])
+    return [{"name": n, "document_ids": ids}
+            for n, ids in sorted(by_name.items(), key=lambda x: x[0].lower())]
 
 
 def _build_one(patient_id: str, linked_by: str, docs: list[dict],
@@ -74,6 +86,7 @@ def _build_one(patient_id: str, linked_by: str, docs: list[dict],
             "age_by_document": ages,
         },
         "encounters": [{"document_id": d["document_id"], **d["extraction"]["encounter"]} for d in docs],
+        "clinicians": _clinicians(docs),
         **{f: _terms(docs, f) for f in _TERM_FIELDS},
         "medications": sorted(meds.values(), key=lambda x: x["name"].lower()),
         "lab_results": labs,

@@ -111,6 +111,7 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
     """
     from .extraction import ClinicalExtractor
     from .records import derive_linkage
+    from .records.people import extract_people
 
     items_path = Path(items_dir)
     items_path.mkdir(parents=True, exist_ok=True)
@@ -121,6 +122,7 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
 
         def seed(text, findings, _doc=doc, _box=box):
             _box["link"] = derive_linkage(text, findings, _doc.document_id, key=key)
+            _box["people"] = extract_people(text, findings)
             return _box["link"].patient_id
 
         res = deid.run(doc.text, shift_seed=seed)
@@ -131,7 +133,8 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
                           "residual_check": res.residual.status}
         item = {"document_id": doc.document_id, "patient_id": link.patient_id,
                 "linked_by": link.linked_by, "link_warning": link.warning,
-                "source_type": doc.source_type, "extraction": rec, "privacy": rec["privacy"]}
+                "source_type": doc.source_type, "extraction": rec, "privacy": rec["privacy"],
+                "people": box["people"]}
         (items_path / f"{doc.document_id}.json").write_text(
             json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
         items.append(item)
@@ -149,12 +152,29 @@ def rebuild_patients(items_dir: str | Path, patients_dir: str | Path) -> list[di
 
     out = Path(patients_dir)
     out.mkdir(parents=True, exist_ok=True)
-    records = build_patient_records(load_items(items_dir))
+    items = load_items(items_dir)
+    records = build_patient_records(items)
     for old in out.glob("PT*.json"):
         old.unlink()
     for rec in records:
         (out / f"{rec['patient_id']}.json").write_text(
             json.dumps(rec, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
+
+    # Patient names are kept apart from the pseudonymous records: administrators only.
+    ident = out.parent / "identities"
+    ident.mkdir(parents=True, exist_ok=True)
+    for old in ident.glob("PT*.json"):
+        old.unlink()
+    names: dict[str, list[str]] = {}
+    for it in items:
+        for n in it.get("people", {}).get("patient_names", []):
+            bucket = names.setdefault(it["patient_id"], [])
+            if n not in bucket:
+                bucket.append(n)
+    for pid, found in names.items():
+        (ident / f"{pid}.json").write_text(
+            json.dumps({"patient_id": pid, "patient_names": found}, indent=2, ensure_ascii=False),
+            encoding="utf-8", newline="\n")
     return records
 
 

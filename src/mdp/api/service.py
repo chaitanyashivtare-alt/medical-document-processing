@@ -33,6 +33,8 @@ class Settings:
     @property
     def export_dir(self) -> Path: return self.data_dir / "analytics"
     @property
+    def identities_dir(self) -> Path: return self.data_dir / "identities"   # patient names: admin only
+    @property
     def users_file(self) -> Path: return self.data_dir / "users.json"
     @property
     def audit_file(self) -> Path: return self.data_dir / "audit.log"
@@ -59,6 +61,15 @@ class Workspace:
         if not PATIENT_ID_RE.match(patient_id):
             return None
         return next((r for r in self.records() if r["patient_id"] == patient_id), None)
+
+    def identity(self, patient_id: str) -> list[str] | None:
+        """Patient names as written in the documents. Only the admin API calls this."""
+        if not PATIENT_ID_RE.match(patient_id):
+            return None
+        path = self.s.identities_dir / f"{patient_id}.json"
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8")).get("patient_names") or None
 
     @staticmethod
     def summary(r: dict) -> dict:
