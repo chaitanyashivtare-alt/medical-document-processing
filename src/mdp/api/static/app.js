@@ -108,6 +108,7 @@ function renderSignIn(message) {
 const NAV = [
   { hash: "#/overview", label: "Cohort overview", need: "analytics" },
   { hash: "#/patients", label: "Patient records", need: "patients" },
+  { hash: "#/progress", label: "Patient progress", need: "progress" },
   { hash: "#/upload", label: "Upload and processing", need: "upload" },
   { hash: "#/audit", label: "Audit log", need: "audit" },
 ];
@@ -358,17 +359,22 @@ async function viewPatients() {
   const care = can("identities");   // administrators also see patient name and doctor
   let who = {};
   if (care) { try { who = (await getJSON("/api/identities")).patients; } catch (_) { who = {}; } }
+  let files = {};
+  if (can("documents")) { try { files = (await getJSON("/api/documents-overview")).patients; } catch (_) { files = {}; } }
   const load = async () => {
     const r = await getJSON("/api/patients?limit=200&q=" + encodeURIComponent(listState.q));
     put(body, r.items.length ? h("div", { class: "tablewrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, [...(care ? ["Name", "Doctor"] : []), "Patient", "Age", "Gender", "Documents", "Diagnoses", "Medications", "Labs outside range", "Warnings"].map((c) => h("th", {}, c)))),
+      h("thead", {}, h("tr", {}, [...(care ? ["Name", "Doctor"] : []), "Patient", "Age", "Gender", can("documents") ? "Files" : "Documents", "Diagnoses", "Medications", "Labs outside range", "Warnings"].map((c) => h("th", {}, c)))),
       h("tbody", {}, r.items.map((s) => {
         const go = () => { location.hash = "#/patients/" + s.patient_id; };
         const w = who[s.patient_id] || {};
         return h("tr", { class: "link", tabindex: "0", onclick: go, onkeydown: (e) => { if (e.key === "Enter") go(); } },
           care && h("td", {}, w.patient_name || "–"), care && h("td", {}, (w.doctors || []).join(", ") || "–"),
           h("td", { class: "mono" }, s.patient_id), h("td", {}, s.age_years ?? (s.age_group !== "unknown" ? s.age_group : "–")), h("td", {}, s.gender ? cap(s.gender) : "–"),
-          h("td", {}, s.document_count), h("td", {}, s.diagnoses.join(", ") || "–"), h("td", {}, s.medication_count),
+          h("td", {}, can("documents") && files[s.patient_id]
+            ? [String(files[s.patient_id].count), h("div", { class: "muted small" }, files[s.patient_id].categories.join(", ") + " · " + files[s.patient_id].latest_upload.slice(0, 10))]
+            : s.document_count),
+          h("td", {}, s.diagnoses.join(", ") || "–"), h("td", {}, s.medication_count),
           h("td", {}, s.abnormal_labs ? h("span", { class: "chip bad" }, s.abnormal_labs) : "0"),
           h("td", {}, s.warning_count ? h("span", { class: "chip warn" }, s.warning_count) : "–"));
       })))) : h("p", { class: "empty" }, listState.q ? "No patient matches that search." : "No patient records yet. An administrator can upload documents."),
@@ -461,6 +467,28 @@ async function viewPatient(id) {
   rec.warnings.forEach((w) => quality.push(h("div", { class: "notice warn" }, w.replace(/_/g, " "))));
   const missing = rec.missing_in_all_documents.map((f) => cap(f.replace(/_/g, " ")));
 
+  const docsBox = h("div", {});
+  const kb = (n) => (n < 1024 ? n + " B" : (n / 1024).toFixed(0) + " KB");
+  const fillDocs = async () => {
+    try {
+      const d = (await getJSON("/api/patients/" + encodeURIComponent(id) + "/documents")).documents;
+      const pane = h("div", { class: "previewpane" });
+      const show = async (m) => {
+        const url = "/api/documents/" + m.document_id + "/original";
+        if (m.source_type === "pdf") put(pane, h("iframe", { src: url, title: "Original document", class: "pdfframe" }));
+        else { put(pane, h("p", { class: "empty" }, "Loading…")); put(pane, h("pre", { class: "origtext" }, await (await api(url)).text())); }
+        pane.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      };
+      put(docsBox, band("Original documents", "Real reports with identifiers. Every open and download is recorded in the audit log.", d.length ? [
+        h("div", { class: "tablewrap" }, h("table", {},
+          h("thead", {}, h("tr", {}, ["Document", "Category", "File name", "Uploaded", "Size", ""].map((x) => h("th", {}, x)))),
+          h("tbody", {}, d.map((m) => h("tr", {}, h("td", { class: "mono muted" }, m.document_id), h("td", {}, m.category),
+            h("td", {}, m.filename), h("td", {}, m.uploaded_at.replace("T", " ").slice(0, 16)), h("td", {}, kb(m.size_bytes)),
+            h("td", {}, h("button", { class: "btn", type: "button", onclick: () => show(m) }, "Preview"), " ",
+              h("a", { class: "btn", href: "/api/documents/" + m.document_id + "/original?download=1" }, "Download"))))))),
+        pane] : h("p", { class: "empty" }, "No original files are stored for this patient. Documents processed before this feature need the records step run again.")));
+    } catch (ex) { if (ex.message !== "signed-out") put(docsBox, h("div", { class: "notice bad" }, ex.message)); }
+  };
   const careBox = h("div", {});
   const names = (a) => (a && a.length ? a.join(", ") : "Not stated");
   const fillCare = async () => {
@@ -490,6 +518,7 @@ async function viewPatient(id) {
     h("div", { class: "notice" }, "Statements below are extracted from the documents as written. They are not a diagnosis or clinical advice. Anything not written in a document is shown as missing."),
     ...quality,
     can("identities") && careBox,
+    can("documents") && docsBox,
     band("Summary", null, h("dl", { class: "facts" },
       h("div", {}, h("dt", {}, "Diagnoses stated"), h("dd", {}, s.diagnoses.length)),
       h("div", {}, h("dt", {}, "Medications"), h("dd", {}, s.medication_count)),
@@ -511,6 +540,92 @@ async function viewPatient(id) {
         h("div", {}, h("dt", {}, "Date handling"), h("dd", {}, rec.privacy.date_policy === "shift" ? "Shifted" : "Removed")))),
   ]);
   if (can("identities")) fillCare();
+  if (can("documents")) fillDocs();
+}
+
+
+// ---------------------------------------------------------------- patient progress (longitudinal, de-identified)
+const STATUS_CLASS = { improving: "ok", worsening: "bad", mixed: "warn", stable: "", unclear: "" };
+function statusChip(x) { return h("span", { class: "chip " + (STATUS_CLASS[x] || "") }, cap(x)); }
+
+// Line chart: points are {x (day), y (value), label}; the shaded band is the range printed in the document.
+function lineChart(points, ref, unit, xLabel) {
+  const W = 460, H = 210, L = 46, R = 14, T = 14, B = 36;
+  const ys = points.map((p) => p.y).concat(ref ? [ref.low, ref.high] : []);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  const allPos = Math.min(...ys) >= 0;
+  const pad = (hi - lo || Math.abs(hi) * 0.2 || 1) * 0.12; lo -= pad; hi += pad;
+  if (allPos && lo < 0) lo = 0;
+  const xs = points.map((p) => p.x), x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const X = (v) => L + (x1 === x0 ? (W - L - R) / 2 : ((v - x0) / (x1 - x0)) * (W - L - R));
+  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const g = svg("svg", { class: "linechart", viewBox: `0 0 ${W} ${H}`, role: "img", preserveAspectRatio: "xMidYMid meet",
+    "aria-label": "Trend across visits" + (ref ? `; shaded band is the printed range ${ref.low} to ${ref.high} ${unit || ""}` : "") });
+  for (let i = 0; i <= 3; i++) {
+    const v = lo + ((hi - lo) * i) / 3;
+    g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "#e3e8ef", "stroke-width": 1 }));
+    g.append(svg("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end", "font-size": 10, fill: "#5a6b7a" }, fmt(+v.toFixed(1))));
+  }
+  if (ref) g.append(svg("rect", { x: L, y: Y(ref.high), width: W - L - R, height: Math.max(2, Y(ref.low) - Y(ref.high)), fill: "#2e7d32", "fill-opacity": 0.12 }));
+  g.append(svg("polyline", { points: points.map((p) => `${X(p.x)},${Y(p.y)}`).join(" "), fill: "none", stroke: "#0f2a4a", "stroke-width": 2 }));
+  points.forEach((p, i) => {
+    const out = ref && (p.y < ref.low || p.y > ref.high);
+    g.append(svg("circle", { cx: X(p.x), cy: Y(p.y), r: 4, fill: out ? "#b3382c" : "#0f2a4a", stroke: "#fff", "stroke-width": 1.5 }, svg("title", {}, p.label)));
+    if (points.length <= 12 || i % 2 === 0) g.append(svg("text", { x: X(p.x), y: H - 18, "text-anchor": "middle", "font-size": 10, fill: "#5a6b7a" }, p.tick));
+  });
+  g.append(svg("text", { x: (L + W - R) / 2, y: H - 3, "text-anchor": "middle", "font-size": 10, fill: "#5a6b7a" }, xLabel));
+  return g;
+}
+
+async function viewProgressList() {
+  shell("#/progress", [pageHead("Patient progress", "Patients seen on several visits, shown as days since the first visit. Identities and calendar dates are not available here."), h("p", { class: "empty" }, "Loading…")]);
+  const p = await getJSON("/api/progress");
+  const trend = (t) => h("div", { class: "card" }, h("h3", {}, t.test), h("p", { class: "muted small" }, `Average by visit number${t.unit ? " · " + t.unit : ""} · only visits with ${p.min_cell_size}+ patients`),
+    lineChart(t.points.map((q) => ({ x: q.visit, y: q.mean, tick: "V" + q.visit, label: `Visit ${q.visit}: average ${q.mean} (${q.patients} patients)` })),
+      t.ref_low != null ? { low: t.ref_low, high: t.ref_high } : null, t.unit, "Visit number"));
+  const counts = Object.entries(p.overall_counts).map(([k, v]) => h("div", { class: "kv" }, h("span", {}, cap(k)), h("b", {}, v)));
+  shell("#/progress", [
+    pageHead("Patient progress", "Patients seen on several visits, shown as days since the first visit. Identities and calendar dates are not available here."),
+    h("div", { class: "notice" }, p.notes.join(" ")),
+    h("div", { class: "cols" }, band("Overall direction", `${p.patients.length} patients with 2+ visits`, h("div", {}, counts))),
+    p.cohort_trends.length ? band("Cohort trends", "Mean result at each visit across patients", h("div", { class: "cols" }, p.cohort_trends.map(trend))) : null,
+    band("Patients", "Open one to see every visit", p.patients.length ? h("div", { class: "tablewrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Patient", "Gender", "Age group", "Condition", "Visits", "Days covered", "Direction"].map((c) => h("th", {}, c)))),
+      h("tbody", {}, p.patients.map((r) => {
+        const go = () => { location.hash = "#/progress/" + r.analyst_id; };
+        return h("tr", { class: "link", tabindex: "0", onclick: go, onkeydown: (e) => { if (e.key === "Enter") go(); } },
+          h("td", { class: "mono" }, r.analyst_id), h("td", {}, r.gender ? cap(r.gender) : "–"), h("td", {}, r.age_group || "–"),
+          h("td", {}, r.condition), h("td", {}, r.visits), h("td", {}, r.span_days), h("td", {}, statusChip(r.overall)));
+      })))) : h("p", { class: "empty" }, "No patient has two or more dated visits yet."))]);
+}
+
+async function viewProgress(id) {
+  shell("#/progress", h("p", { class: "empty" }, "Loading…"));
+  let d;
+  try { d = await getJSON("/api/progress/" + encodeURIComponent(id)); }
+  catch (ex) { shell("#/progress", [h("a", { class: "backlink", href: "#/progress" }, "← All patients"), h("div", { class: "notice bad" }, ex.message)]); return; }
+  const arrow = (c) => (c == null ? "" : c === 0 ? " (no change)" : ` (${c > 0 ? "up" : "down"} ${fmt(Math.abs(c))})`);
+  const charts = d.markers.map((m) => h("div", { class: "card" }, h("h3", {}, m.test), h("div", { class: "muted small" }, `${fmt(m.first)} → ${fmt(m.latest)} ${m.unit || ""} `, statusChip(m.assessment)),
+    lineChart(m.points.map((q) => ({ x: q.day, y: q.value, tick: "V" + q.n, label: `Visit ${q.n} · day ${q.day}: ${q.value} ${m.unit || ""}` })),
+      m.ref_low != null ? { low: m.ref_low, high: m.ref_high } : null, m.unit, "Visits, spaced by days since the first visit")));
+  const when = (v) => v.days_before_latest === 0 ? "Latest visit" : `${v.days_before_latest} days before the latest visit`;
+  const rows = d.visits.map((v) => h("tr", {},
+    h("td", {}, h("b", {}, "Visit " + v.n), h("div", { class: "muted small" }, `Day ${v.day} · ${when(v)}`)),
+    h("td", {}, v.symptoms.length ? v.symptoms.map((x) => h("span", { class: "chip" }, x)) : h("span", { class: "muted" }, "None recorded")),
+    h("td", {}, v.medications.length ? v.medications.map((m) => h("div", {}, `${m.name} ${m.dose || ""} ${m.frequency || ""} `.trim() + " ",
+      (m.change === "started" || m.change === "changed") && h("span", { class: "chip warn" }, m.change))) : h("span", { class: "muted" }, "None listed")),
+    h("td", {}, v.labs.length ? v.labs.map((l) => h("div", {}, `${l.test}: ${fmt(l.value)} ${l.unit || ""}`, arrow(l.change), " ",
+      l.within_range === false && h("span", { class: "chip bad" }, "outside printed range"))) : h("span", { class: "muted" }, "None"))));
+  shell("#/progress", [
+    h("a", { class: "backlink", href: "#/progress" }, "← All patients"),
+    h("div", { class: "pagehead" }, h("div", { class: "ptitle" }, h("h1", { class: "mono" }, d.analyst_id),
+      h("div", {}, d.gender && h("span", { class: "chip" }, cap(d.gender)), d.age_group && h("span", { class: "chip" }, d.age_group + " years"),
+        h("span", { class: "chip" }, d.condition || "Condition not stated"), h("span", { class: "chip" }, `${d.visits.length} visits over ${d.span_days} days`), statusChip(d.overall)))),
+    h("div", { class: "notice" }, "Direction compares the first and latest value with the reference range printed in the document. It is descriptive, not a clinical judgement. Visits are shown as days since the first visit; no names or calendar dates are available."),
+    band("Marker trends", "Shaded band: reference range printed in the document · red dot: outside it", h("div", { class: "cols" }, charts)),
+    band("Visit-by-visit timeline", "What was recorded at each visit and how results moved", h("div", { class: "tablewrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Visit", "Symptoms", "Medicines", "Laboratory results"].map((c) => h("th", {}, c)))), h("tbody", {}, rows)))),
+  ]);
 }
 
 // ---------------------------------------------------------------- upload + processing (admin)
@@ -594,6 +709,8 @@ async function route() {
   try {
     if (hash.startsWith("#/patients/") && can("patients")) await viewPatient(decodeURIComponent(hash.slice(11)));
     else if (hash === "#/patients" && can("patients")) await viewPatients();
+    else if (hash.startsWith("#/progress/") && can("progress")) await viewProgress(decodeURIComponent(hash.slice(11)));
+    else if (hash === "#/progress" && can("progress")) await viewProgressList();
     else if (hash === "#/upload" && can("upload")) await viewUpload();
     else if (hash === "#/audit" && can("audit")) await viewAudit();
     else if (hash === "#/overview" || !NAV.some((n) => n.hash === hash)) await viewOverview();

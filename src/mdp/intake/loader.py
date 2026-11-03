@@ -21,6 +21,7 @@ class RawDocument:
     text: str
     page_count: int
     warnings: list[str] = field(default_factory=list)
+    ocr: dict | None = None            # set when the text was read by OCR
 
 
 def safe_basename(name: str) -> str:
@@ -46,7 +47,7 @@ def _decode_text(data: bytes) -> tuple[str, list[str]]:
 
 
 def load_bytes(filename: str, data: bytes, *,
-               max_bytes: int = MAX_FILE_BYTES) -> RawDocument:
+               max_bytes: int = MAX_FILE_BYTES, ocr: bool = False) -> RawDocument:
     """Validate and extract text from an in-memory file (used by CLI and API)."""
     ext = Path(safe_basename(filename)).suffix.lower()
     if ext not in SUPPORTED_EXTENSIONS:
@@ -66,8 +67,8 @@ def load_bytes(filename: str, data: bytes, *,
         if not data.lstrip()[:5] == b"%PDF-":
             raise IntakeError(ErrorCode.INVALID_FORMAT,
                               "file has a .pdf extension but is not a PDF")
-        pdf = extract_pdf_text(data)
-        return RawDocument("pdf", pdf.text, pdf.page_count, pdf.warnings)
+        pdf = extract_pdf_text(data, ocr=ocr)
+        return RawDocument("pdf", pdf.text, pdf.page_count, pdf.warnings, pdf.ocr)
 
     text, warnings = _decode_text(data)
     if not text.strip():

@@ -249,3 +249,14 @@ tbody tr.link:focus-visible { outline-offset: -3px; }
 .wideval .hbar { grid-template-columns: minmax(160px, 28%) 1fr 7rem; }
 
 td.mono { white-space: nowrap; }
+
+.previewpane { margin-top: 12px; }
+.pdfframe { width: 100%; height: 640px; border: 1px solid var(--line, #d5dce6); border-radius: 6px; background: #fff; }
+.origtext { white-space: pre-wrap; background: #f6f8fb; border: 1px solid var(--line, #d5dce6); border-radius: 6px; padding: 14px; font-size: 13px; line-height: 1.5; max-height: 640px; overflow: auto; }
+a.btn { text-decoration: none; display: inline-block; }
+.small { font-size: 12px; }
+
+.linechart { width: 100%; height: auto; display: block; }
+.card { background: var(--surface); border: 1px solid #dfe6ee; border-radius: var(--radius); padding: 12px 14px; }
+.card h3 { margin: 0 0 2px; font-size: 1rem; }
+td .chip { margin: 1px 4px 1px 0; }

@@ -9,11 +9,11 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..analytics import compute_analytics
+from ..analytics import build_progress, compute_analytics
 from ..analytics.compute import patient_age_group
 from ..analytics.export import export_all
 from ..intake import IntakeError
-from ..records import IdentityVault
+from ..records import IdentityVault, OriginalStore
 
 PATIENT_ID_RE = re.compile(r"^PTU?-[0-9A-F]{12}$")
 MAX_UPLOAD_FILES = 20
@@ -39,6 +39,8 @@ class Settings:
     def audit_file(self) -> Path: return self.data_dir / "audit.log"
     @property
     def vault_file(self) -> Path: return self.data_dir / "identity_vault.json"
+    @property
+    def originals_dir(self) -> Path: return self.data_dir / "originals"
 
 
 class Workspace:
@@ -49,6 +51,7 @@ class Workspace:
         self._deid = None
         self._lock = threading.Lock()
         self.vault = IdentityVault(settings.vault_file)
+        self.store = OriginalStore(settings.originals_dir, settings.secret)
 
     # ---------------- reading ----------------
     def records(self) -> list[dict]:
@@ -97,6 +100,16 @@ class Workspace:
     def identities(self) -> dict:
         return self.vault.overview()
 
+    # ---- original documents (admin and clinician) ----
+    def documents(self, patient_id: str) -> list[dict]:
+        return self.store.for_patient(patient_id)
+
+    def documents_overview(self) -> dict:
+        return self.store.overview()
+
+    def original(self, doc_id: str):
+        return self.store.get(doc_id)
+
     def items(self) -> list[dict]:
         if not self.s.items_dir.is_dir():
             return []
@@ -118,6 +131,8 @@ class Workspace:
             "documents_by_source_type": dict(Counter(i.get("source_type", "?") for i in items)),
             "documents_missing_field": dict(sorted(miss.items())),
             "documents_with_extraction_warnings": sum(1 for i in items if i["extraction"]["warnings"]),
+            "documents_read_by_ocr": sum(1 for i in items if i.get("ocr")),
+            "documents_ocr_needs_check": sum(1 for i in items if i.get("ocr") and i["ocr"].get("low_confidence_pages")),
         }
         if include_ids:
             out["flagged_document_ids"] = [i["document_id"] for i in items
@@ -126,6 +141,10 @@ class Workspace:
 
     def analytics(self) -> dict:
         return compute_analytics(self.records(), min_cell=self.s.min_cell, processing=self.processing())
+
+    def progress(self) -> dict:
+        """De-identified longitudinal view for analysts (see analytics/progress.py)."""
+        return build_progress(self.records(), secret=self.s.secret, min_cell=self.s.min_cell)
 
     def export(self, kind: str) -> tuple[Path, str]:
         paths = export_all(self.records(), self.analytics(), self.s.export_dir)
@@ -156,13 +175,13 @@ class Workspace:
         seen: set[str] = set()
         for i, (name, data) in enumerate(files[:MAX_UPLOAD_FILES], 1):
             try:
-                doc = ingest_bytes(name, data)
+                doc = ingest_bytes(name, data, ocr=True)
             except IntakeError as err:
                 failures.append({"file_ref": f"FILE-{i:04d}", "code": err.code.value, "message": err.message})
                 continue
-            if doc.document_id in seen:
+            if doc.document_id in seen or self.store.has(doc.document_id):
                 failures.append({"file_ref": f"FILE-{i:04d}", "code": "DUPLICATE_DOCUMENT",
-                                 "message": "identical file in this upload"})
+                                 "message": "identical file already uploaded"})
                 continue
             seen.add(doc.document_id)
             accepted.append(doc)
@@ -173,9 +192,10 @@ class Workspace:
         if accepted:
             with self._lock:
                 items = process_documents(accepted, self._deidentifier(), self.s.items_dir, key=self.s.secret,
-                                  vault=self.vault)
+                                  vault=self.vault, originals=self.store)
                 rebuild_patients(self.s.items_dir, self.s.patients_dir)
             processed = [{"document_id": it["document_id"], "patient_id": it["patient_id"],
                           "linked_by": it["linked_by"], "residual_check": it["privacy"]["residual_check"],
-                          "missing_fields": it["extraction"]["missing_fields"]} for it in items]
+                          "missing_fields": it["extraction"]["missing_fields"],
+                          "ocr": it.get("ocr")} for it in items]
         return {"processed": processed, "failed": failures}

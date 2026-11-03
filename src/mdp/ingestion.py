@@ -30,6 +30,8 @@ class IngestedDocument:
     source_filename: str = field(repr=False)  # SENSITIVE: never put in reports
     warnings: list[str] = field(default_factory=list)
     cleaning: dict = field(default_factory=dict)
+    ocr: dict | None = None                # OCR summary (engine, confidence) for scanned PDFs
+    data: bytes = field(default=b"", repr=False)   # SENSITIVE: the original bytes, for the original store
 
     def safe_summary(self) -> dict:
         return {
@@ -86,9 +88,9 @@ class IngestBatch:
 
 
 def ingest_bytes(filename: str, data: bytes, *,
-                 max_bytes: int = MAX_FILE_BYTES) -> IngestedDocument:
+                 max_bytes: int = MAX_FILE_BYTES, ocr: bool = False) -> IngestedDocument:
     """Validate, extract and clean one document. Raises IntakeError on failure."""
-    raw = load_bytes(filename, data, max_bytes=max_bytes)
+    raw = load_bytes(filename, data, max_bytes=max_bytes, ocr=ocr)
     cleaned = clean_text(raw.text)
     if not cleaned.text.strip():
         raise IntakeError(ErrorCode.EMPTY_DOCUMENT,
@@ -104,11 +106,13 @@ def ingest_bytes(filename: str, data: bytes, *,
         source_filename=safe_basename(filename),
         warnings=list(raw.warnings),
         cleaning=cleaned.stats,
+        ocr=raw.ocr,
+        data=data,
     )
 
 
 def ingest_path(path: str | Path, *,
-                max_bytes: int = MAX_FILE_BYTES) -> IngestedDocument:
+                max_bytes: int = MAX_FILE_BYTES, ocr: bool = False) -> IngestedDocument:
     p = Path(path)
     try:
         size = p.stat().st_size
@@ -124,11 +128,11 @@ def ingest_path(path: str | Path, *,
         data = p.read_bytes()
     except OSError:
         raise IntakeError(ErrorCode.UNREADABLE, "file could not be read") from None
-    return ingest_bytes(p.name, data, max_bytes=max_bytes)
+    return ingest_bytes(p.name, data, max_bytes=max_bytes, ocr=ocr)
 
 
 def ingest_directory(directory: str | Path, *,
-                     max_bytes: int = MAX_FILE_BYTES) -> IngestBatch:
+                     max_bytes: int = MAX_FILE_BYTES, ocr: bool = False) -> IngestBatch:
     """Ingest every non-hidden file in a directory; one bad file never stops the run."""
     d = Path(directory)
     if not d.is_dir():
@@ -140,7 +144,7 @@ def ingest_directory(directory: str | Path, *,
     for index, path in enumerate(files, start=1):
         ref = f"FILE-{index:04d}"
         try:
-            doc = ingest_path(path, max_bytes=max_bytes)
+            doc = ingest_path(path, max_bytes=max_bytes, ocr=ocr)
             if doc.sha256 in seen:
                 raise IntakeError(
                     ErrorCode.DUPLICATE_DOCUMENT,

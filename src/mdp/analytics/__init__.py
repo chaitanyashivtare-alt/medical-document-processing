@@ -2,5 +2,6 @@
 
 from .compute import AGE_GROUPS, compute_analytics, load_patient_records
 from .export import export_all
+from .progress import ANALYST_ID_RE, build_progress
 
-__all__ = ["AGE_GROUPS", "compute_analytics", "load_patient_records", "export_all"]
+__all__ = ["ANALYST_ID_RE", "build_progress", "AGE_GROUPS", "compute_analytics", "load_patient_records", "export_all"]

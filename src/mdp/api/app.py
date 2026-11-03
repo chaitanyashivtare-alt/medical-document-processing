@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from ..analytics import ANALYST_ID_RE
 from .audit import AuditLog
 from .security import LoginThrottle, hash_password, make_token, read_token, verify_password
 from .service import Settings, Workspace
@@ -34,10 +35,10 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 PATIENT_ROLES = ("admin", "clinician")
 ALL_ROLES = ("admin", "clinician", "analyst")
 CAPABILITIES = {
-    "admin": ["analytics", "patients", "export_aggregates", "export_patient_level", "upload", "processing", "audit",
-              "identities"],
-    "clinician": ["analytics", "patients", "export_aggregates", "export_patient_level"],
-    "analyst": ["analytics", "export_aggregates"],
+    "admin": ["analytics", "progress", "patients", "export_aggregates", "export_patient_level", "upload", "processing", "audit",
+              "identities", "documents"],
+    "clinician": ["analytics", "progress", "patients", "export_aggregates", "export_patient_level", "documents"],
+    "analyst": ["analytics", "progress", "export_aggregates"],
 }
 
 
@@ -69,11 +70,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return JSONResponse({"detail": "Missing X-Requested-With header."}, status_code=403)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        # the one exception: an original PDF shown in the page's own preview frame
+        preview = request.url.path.endswith("/original") and "download" not in request.query_params
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if preview else "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            f"frame-ancestors {chr(39)}{'self' if preview else 'none'}{chr(39)}; base-uri 'none'; form-action 'self'")
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -129,6 +132,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def analytics(user: dict = Depends(require(*ALL_ROLES))):
         return ws.analytics()
 
+    # ---------------- longitudinal progress (all roles; de-identified, AN- pseudonyms) ----------------
+    @app.get("/api/progress")
+    def progress(user: dict = Depends(require(*ALL_ROLES))):
+        p = ws.progress()
+        return {k: v for k, v in p.items() if k != "details"}
+
+    @app.get("/api/progress/{analyst_id}")
+    def progress_patient(analyst_id: str, user: dict = Depends(require(*ALL_ROLES))):
+        detail = ws.progress()["details"].get(analyst_id) if ANALYST_ID_RE.match(analyst_id) else None
+        if detail is None:
+            raise HTTPException(404, "No such patient progress record.")
+        audit.write(user["username"], user["role"], "view_progress", analyst_id)
+        return detail
+
     @app.get("/api/export/{name}")
     def export(name: str, user: dict = Depends(current_user)):
         allowed = {"analytics.xlsx": ALL_ROLES, "analytics.json": ALL_ROLES, "cohort_summary.pdf": ALL_ROLES,
@@ -156,6 +173,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "No such patient record.")
         audit.write(user["username"], user["role"], "view_patient", patient_id)
         return {**rec, "summary": ws.summary(rec)}
+
+    # ---------------- original documents (admin, clinician) ----------------
+    @app.get("/api/patients/{patient_id}/documents")
+    def patient_documents(patient_id: str, user: dict = Depends(require(*PATIENT_ROLES))):
+        if ws.patient(patient_id) is None:
+            raise HTTPException(404, "No such patient record.")
+        return {"documents": ws.documents(patient_id)}
+
+    @app.get("/api/documents-overview")
+    def documents_overview(user: dict = Depends(require(*PATIENT_ROLES))):
+        return {"patients": ws.documents_overview()}
+
+    @app.get("/api/documents/{doc_id}/original")
+    def document_original(doc_id: str, download: int = Query(0), user: dict = Depends(require(*PATIENT_ROLES))):
+        found = ws.original(doc_id)
+        if found is None:
+            raise HTTPException(404, "No such document.")
+        data, meta = found
+        audit.write(user["username"], user["role"], "download_document" if download else "view_document", doc_id)
+        media = "application/pdf" if meta["source_type"] == "pdf" else "text/plain; charset=utf-8"
+        disp = "attachment" if download else "inline"
+        return Response(data, media_type=media,
+                        headers={"Content-Disposition": f'{disp}; filename="{meta["filename"]}"'})
 
     # ---------------- admin ----------------
     @app.get("/api/patients/{patient_id}/identity")

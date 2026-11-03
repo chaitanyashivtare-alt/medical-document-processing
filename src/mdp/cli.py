@@ -27,13 +27,13 @@ def _load_env() -> None:
         pass
 
 
-def _load_batch(src: Path) -> IngestBatch | None:
+def _load_batch(src: Path, ocr: bool = False) -> IngestBatch | None:
     if src.is_dir():
-        return ingest_directory(src)
+        return ingest_directory(src, ocr=ocr)
     if src.is_file():
         batch = IngestBatch()
         try:
-            batch.documents.append(ingest_path(src))
+            batch.documents.append(ingest_path(src, ocr=ocr))
         except IntakeError as err:
             batch.failures.append(
                 IngestFailure("FILE-0001", err.code, err.message, filename=src.name))
@@ -158,7 +158,7 @@ def _extract(args: argparse.Namespace) -> int:
 
 def _records(args: argparse.Namespace) -> int:
     _load_env()
-    batch = _load_batch(Path(args.input))
+    batch = _load_batch(Path(args.input), ocr=args.ocr)
     if batch is None:
         print(f"ERROR: input path not found: {args.input}", file=sys.stderr)
         return 2
@@ -317,6 +317,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--date-policy", choices=["redact", "shift"], default="shift",
                    help="default 'shift' keeps intervals between a patient's documents")
     r.add_argument("--no-ner-hints", action="store_true")
+    r.add_argument("--ocr", action="store_true",
+                   help="read scanned (image-only) PDFs with OCR (pip install rapidocr-onnxruntime)")
     r.add_argument("--append", action="store_true",
                    help="keep documents from earlier runs and add these (default: start fresh)")
     r.set_defaults(func=_records)

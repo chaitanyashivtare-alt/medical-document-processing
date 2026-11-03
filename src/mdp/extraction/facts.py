@@ -39,6 +39,10 @@ _ADMISSION = re.compile(
     r"(?:Date\s+of\s+Admission|Admission\s+Date|Admitted\s+on|Date\s+Admitted|DOA)\s*[:\-]?\s*" + _DATE_VALUE, re.I)
 _DISCHARGE = re.compile(
     r"(?:Date\s+of\s+Discharge|Discharge\s+Date|Discharged\s+on|Date\s+Discharged|DOD)\s*[:\-]?\s*" + _DATE_VALUE, re.I)
+# Outpatient follow-up notes carry a visit date instead of an admission date.
+_VISIT = re.compile(
+    r"(?:Date\s+of\s+Visit|Visit\s+Date|Appointment\s+Date|Date\s+of\s+Appointment|"
+    r"Consultation\s+Date|Date\s+of\s+Consultation)\s*[:\-]?\s*" + _DATE_VALUE, re.I)
 _COLLECTED = re.compile(
     r"(?:Collected\s+on|Sample\s+collected(?:\s+on)?|Collection\s+Date|Date\s+of\s+Collection|"
     r"Specimen\s+collected(?:\s+on)?)\s*[:\-]?\s*" + _DATE_VALUE, re.I)
@@ -100,6 +104,8 @@ def extract_encounter(text: str, *, dates_shifted: bool) -> tuple[dict, list[str
     warnings: list[str] = []
     adm, adm_red = _find_date(_ADMISSION, text)
     dis, dis_red = _find_date(_DISCHARGE, text)
+    if adm is None and not adm_red:          # outpatient note: the visit date starts the encounter
+        adm, adm_red = _find_date(_VISIT, text)
     los = None
     if adm and dis:
         los = (dis - adm).days
