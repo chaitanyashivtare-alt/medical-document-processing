@@ -97,7 +97,7 @@ the same patient unless an exact record-number match says so.
   per-IP limit or CAPTCHA.
 - Uploads are processed in the web request (one at a time, up to 20 files of 10 MB). Large batches
   should use `python -m mdp.cli records` instead.
-- There is no OCR: scanned PDFs are rejected with `NEEDS_OCR`.
+- Scanned PDFs are read only when an OCR engine is installed (see the OCR section below); otherwise they are rejected with `NEEDS_OCR`.
 - The web UI has had automated screenshots and API tests, not an accessibility audit or a
   review on every browser.
 
@@ -116,3 +116,64 @@ the same patient unless an exact record-number match says so.
 - A name is captured only if its line carries a recognised label; a role that is not written
   in the document stays empty. Nothing is guessed. Documents processed before this feature
   have no names until the records step is run again.
+
+## Original documents (administrators and clinicians)
+
+- The original uploaded file (TXT or PDF) is kept so staff can open the real report. The files are
+  encrypted at rest (Fernet, key derived from the system secret), but they contain the patient's
+  name, phone number and address exactly as written. This makes the earlier statement "originals
+  are not stored" untrue. The de-identified outputs (items, records, analytics, exports) are unchanged.
+- Only `admin` and `clinician` can open them. Every preview and download is written to the audit
+  log. Analysts can never reach an original, a name, a `PT-` or a `DOC-` identifier.
+- The encryption protects the files on disk, not against someone who has both the files and
+  `MDP_PSEUDONYM_KEY`. Losing the key means the originals cannot be read again.
+- Storage is plain files under `data/output/originals/`, not a database. There is no backup, no
+  retention rule and no deletion screen. A production system needs all three.
+- Documents processed before this feature have no stored original until they are uploaded again.
+
+## Analyst patient-progress view
+
+- Visits are shown as "day N since the first visit" and "N days before the latest visit". Calendar
+  dates, names, `PT-` and `DOC-` identifiers are never sent. The `AN-` pseudonym uses a different
+  key domain from `PT-`, so the two cannot be matched without the secret.
+- A patient needs two or more dated visits. Notes without a recognisable visit or collection date
+  are skipped, not guessed.
+- Rare conditions (fewer than the small-group size) are shown as "Other conditions". Age group and
+  gender are blanked when the combination is shared by fewer than that many patients. Cohort
+  averages appear only where enough patients contribute. A small dataset therefore shows many "-".
+- "Improving / stable / worsening" compares the first and latest value with the reference range
+  printed in the document. It is descriptive and is not a clinical judgement. A range that is not
+  printed gives "unclear".
+- The demonstration data are synthetic (`scripts/generate_longitudinal.py`) with a planted-truth
+  file used by the tests. Real patients have missed visits, changing labs and handwritten notes.
+- A result that OCR read doubtfully is left out of the trend and the visit is told so.
+
+## Scanned PDFs and OCR
+
+- OCR is optional: `pip install rapidocr-onnxruntime` (or Tesseract with `pytesseract`). Without an
+  engine, scanned PDFs are rejected with `NEEDS_OCR`, never half-read.
+- Pages are rendered at 200 dpi and read; a poor page is retried at 90, 180 and 270 degrees, and a
+  page up to 20 pages is accepted. A heavily blurred, creased or handwritten page may not be readable.
+- OCR confidence says how sure the engine is about its characters, not that a number is right: in
+  testing, a noisy scan turned 1.9 into 19 with high confidence. So each lab result is also checked
+  (range unreadable, unit missing, value far outside the printed range, result line not understood).
+  Anything doubtful gets "Needs checking" and a "check original" mark. Nothing is corrected or guessed.
+- A line that OCR misses completely cannot be detected. That is why every scanned document is stored
+  next to its original, and a person must compare flagged values with the paper.
+- OCR is slow (several seconds per page) and runs inside the upload request. Handwriting is not supported.
+- Test scans in the repository are generated, not photographs of real paper.
+
+## Radiology report explainer
+
+- It explains the WORDS of a written radiology report with a fixed glossary of about 50 terms. It
+  does not look at an X-ray or MRI image, does not diagnose, does not grade severity and adds nothing
+  the report does not state. Terms it does not know are left unexplained.
+- It reports whether the report calls a finding present, absent, possible or previous (rule-based
+  negation, so complicated sentences can be misjudged), and repeats the report's own advice and urgent wording.
+- A picture file or an image-only PDF with no text is answered with "cannot be interpreted", not guessed.
+- Reading images would need a trained medical-imaging model with clinical validation and regulatory
+  approval. A retrieval system (RAG) alone cannot do that: it retrieves text, it does not see pixels.
+  Using RAG over the radiologist's written report to answer questions would be a sensible next step,
+  but it needs an LLM, which this project avoids for privacy and cost.
+- Only administrators and clinicians can use it. There is no patient login. The report is
+  de-identified before it is explained, nothing is stored, and each use is audited without text.

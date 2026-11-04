@@ -140,16 +140,29 @@ If you built patient records before this stage, run the `records` line again so 
 
 | Role | Can do | Cannot do |
 |---|---|---|
-| `analyst` | Cohort dashboard, Excel / JSON / PDF aggregates (small groups hidden) | See any patient record or the patient CSV |
-| `clinician` | Everything the analyst can, plus patient list, full pseudonymous patient record, patient CSV | Upload, audit log |
-| `admin` | Upload and process documents, processing status, audit log with integrity check, dashboard, aggregates | Open patient records (least privilege: use a clinician account) |
+| `analyst` | Cohort dashboard, **patient progress** (relative days, no names or dates), Excel / JSON / PDF aggregates (small groups hidden) | See any patient record, original document, name or the patient CSV |
+| `clinician` | Everything the analyst can, plus patient list, full patient record, **original documents (preview and download)**, report explainer, patient CSV | Upload, audit log, care-team names |
+| `admin` | Everything: upload and process documents (scanned PDFs read with OCR), processing status, patient records with **original reports and care-team names**, report explainer, audit log with integrity check | Nothing is hidden from this role |
 
 Passwords are salted PBKDF2 hashes; sessions are signed, expiring, HttpOnly cookies derived
 from a key that is separate from the pseudonym key; five wrong passwords lock an account for
 five minutes. Every sign-in, patient view, search, export, upload and denied request is written
-to a hash-chained audit log (`data\output\audit.log`) that never contains document text. Uploaded
-originals are not stored: only the de-identified extraction is kept. Add your own user with
+to a hash-chained audit log (`data\output\audit.log`) that never contains document text. The
+uploaded original is kept ENCRYPTED for administrators and clinicians (it contains identifiers, see docs/LIMITATIONS.md). Add your own user with
 `python -m mdp.cli init-users --add NAME ROLE`.
+
+### Scanned reports, progress data and the report explainer
+
+```powershell
+pip install rapidocr-onnxruntime                              # optional: OCR for scanned PDFs
+python scripts\generate_longitudinal.py --patients 20 --visits 10 --seed 11 --out data\synthetic\longitudinal
+python -m mdp.cli records --input data\synthetic\longitudinal --out data\output\patients --ocr
+```
+
+Twenty patients give five per condition, enough to pass the small-group rule. Upload a scanned or
+phone-photographed PDF on the admin Upload page; values OCR is unsure about are marked
+"Needs checking". The "Report explainer" tab explains a written X-ray / MRI / CT / ultrasound
+report in plain words; it never interprets the image itself.
 
 ## Patient records (Stage 4)
 

@@ -132,11 +132,22 @@ class Workspace:
             "documents_missing_field": dict(sorted(miss.items())),
             "documents_with_extraction_warnings": sum(1 for i in items if i["extraction"]["warnings"]),
             "documents_read_by_ocr": sum(1 for i in items if i.get("ocr")),
-            "documents_ocr_needs_check": sum(1 for i in items if i.get("ocr") and i["ocr"].get("low_confidence_pages")),
+            "documents_ocr_needs_check": sum(1 for i in items if i.get("ocr") and i["ocr"].get("needs_check")),
         }
         if include_ids:
+            from ..intake.ocr import available_engine
             out["flagged_document_ids"] = [i["document_id"] for i in items
                                            if i["privacy"]["residual_check"] == "review"]
+            out["ocr_engine"] = available_engine()
+            out["ocr_documents"] = [
+                {"document_id": i["document_id"], "patient_id": i["patient_id"],
+                 "pages": i["ocr"].get("pages"), "engine": i["ocr"].get("engine"),
+                 "mean_confidence": i["ocr"].get("mean_confidence"),
+                 "rotated_pages": i["ocr"].get("rotated_pages", []),
+                 "needs_check": bool(i["ocr"].get("needs_check")),
+                 "reasons": i["ocr"].get("reasons", []),
+                 "flags": [{"test": f.get("test"), "reason": f["reason"]} for f in i["ocr"].get("field_flags", [])]}
+                for i in items if i.get("ocr")]
         return out
 
     def analytics(self) -> dict:
@@ -161,6 +172,25 @@ class Workspace:
             from ..pii import Deidentifier
             self._deid = Deidentifier(date_policy=self.s.date_policy, ner_hints=True, key=self.s.secret)
         return self._deid
+
+    def explain_radiology(self, name: str, data: bytes) -> dict:
+        """Explain one written radiology report. Nothing is stored; the text is de-identified first
+        so names and numbers in the header are not repeated in the answer."""
+        from ..extraction.radiology import explain_report
+        from ..ingestion import ingest_bytes
+
+        doc = ingest_bytes(name, data, ocr=True)
+        with self._lock:
+            clean = self._deidentifier().run(doc.text)
+        out = explain_report(clean.text)
+        out["source"] = {"file_type": doc.source_type, "pages": doc.page_count if hasattr(doc, "page_count") else None,
+                         "read_by_ocr": bool(doc.ocr),
+                         "ocr_low_confidence_pages": (doc.ocr or {}).get("low_confidence_pages", []),
+                         "identifier_check": clean.residual.status}
+        if doc.ocr:
+            out["source"]["note"] = ("This file was read from a scan. Words can be misread: compare the "
+                                     "wording below with the paper report.")
+        return out
 
     def process_uploads(self, files: list[tuple[str, bytes]]) -> dict:
         """Run uploaded documents through the whole pipeline and rebuild patient records."""

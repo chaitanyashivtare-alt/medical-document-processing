@@ -90,6 +90,7 @@ def extract_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *
                                 dates_shifted=deid.date_policy == "shift")
         rec["privacy"] = {"deidentified": True, "date_policy": deid.date_policy,
                           "residual_check": res.residual.status}
+        ocr = review_ocr(res.text, rec["lab_results"], doc.ocr) if doc.ocr else None
         (out / f"{doc.document_id}.json").write_text(
             json.dumps(rec, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
         missing.update(rec["missing_fields"])
@@ -114,6 +115,7 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
     text are saved there, in a separate admin-only file. They never enter the items.
     """
     from .extraction import ClinicalExtractor
+    from .extraction.ocr_review import review_ocr
     from .records import derive_linkage, extract_care_team
 
     items_path = Path(items_dir)
@@ -136,10 +138,11 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
                                 dates_shifted=deid.date_policy == "shift")
         rec["privacy"] = {"deidentified": True, "date_policy": deid.date_policy,
                           "residual_check": res.residual.status}
+        ocr = review_ocr(res.text, rec["lab_results"], doc.ocr) if doc.ocr else None
         item = {"document_id": doc.document_id, "patient_id": link.patient_id,
                 "linked_by": link.linked_by, "link_warning": link.warning,
                 "source_type": doc.source_type, "extraction": rec, "privacy": rec["privacy"],
-                "ocr": doc.ocr}
+                "ocr": ocr}
         links[doc.document_id] = link.patient_id
         (items_path / f"{doc.document_id}.json").write_text(
             json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")

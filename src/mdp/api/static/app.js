@@ -110,6 +110,7 @@ const NAV = [
   { hash: "#/patients", label: "Patient records", need: "patients" },
   { hash: "#/progress", label: "Patient progress", need: "progress" },
   { hash: "#/upload", label: "Upload and processing", need: "upload" },
+  { hash: "#/radiology", label: "Report explainer", need: "radiology" },
   { hash: "#/audit", label: "Audit log", need: "audit" },
 ];
 const ROLE_NAME = { admin: "Administrator", clinician: "Clinician", analyst: "Analyst" };
@@ -420,7 +421,8 @@ function labSection(rec) {
     const chips = items.map((i) => {
       const txt = typeof i.value === "number" ? `${i.comparator || ""}${fmt(i.value)} ${i.unit || ""}`.trim() : (i.value_text || "–");
       const cls = i.within_stated_range === false ? "bad" : i.within_stated_range === true ? "ok" : "";
-      return h("span", { class: "chip " + cls, title: i.document_id }, txt + (i.within_stated_range === false ? " (outside range)" : ""));
+      return h("span", { class: "chip " + (i.check ? "warn" : cls), title: i.check ? "Read by OCR, check against the original: " + i.check : i.document_id },
+        txt + (i.check ? " (check original)" : i.within_stated_range === false ? " (outside range)" : ""));
     });
     return h("div", { class: "labrow" },
       h("div", { class: "lname" }, test, h("small", {}, ref ? `Stated range ${ref.text}${unit ? " " + unit : ""}` : "No range printed")),
@@ -615,7 +617,8 @@ async function viewProgress(id) {
     h("td", {}, v.medications.length ? v.medications.map((m) => h("div", {}, `${m.name} ${m.dose || ""} ${m.frequency || ""} `.trim() + " ",
       (m.change === "started" || m.change === "changed") && h("span", { class: "chip warn" }, m.change))) : h("span", { class: "muted" }, "None listed")),
     h("td", {}, v.labs.length ? v.labs.map((l) => h("div", {}, `${l.test}: ${fmt(l.value)} ${l.unit || ""}`, arrow(l.change), " ",
-      l.within_range === false && h("span", { class: "chip bad" }, "outside printed range"))) : h("span", { class: "muted" }, "None"))));
+      l.within_range === false && h("span", { class: "chip bad" }, "outside printed range"))) : h("span", { class: "muted" }, "None"),
+      v.labs_left_out ? h("div", { class: "muted small" }, `${v.labs_left_out} result(s) not shown: not clearly read from a scan.`) : null)));
   shell("#/progress", [
     h("a", { class: "backlink", href: "#/progress" }, "← All patients"),
     h("div", { class: "pagehead" }, h("div", { class: "ptitle" }, h("h1", { class: "mono" }, d.analyst_id),
@@ -633,7 +636,7 @@ async function viewUpload() {
   const out = h("div", {});
   const file = h("input", { type: "file", id: "f", multiple: true, accept: ".txt,.pdf", "aria-label": "Choose documents" });
   const btn = h("button", { class: "btn primary", type: "button" }, "Process documents");
-  const zone = h("div", { class: "dropzone" }, h("p", {}, "Choose .txt or digital .pdf files (up to 20, 10 MB each)."), h("div", { class: "gap-s" }), file, h("div", { class: "gap-s" }), btn);
+  const zone = h("div", { class: "dropzone" }, h("p", {}, "Choose .txt or .pdf files (up to 20, 10 MB each). Scanned or phone-photographed PDFs are read with OCR; each scanned page takes several seconds."), h("div", { class: "gap-s" }), file, h("div", { class: "gap-s" }), btn);
   zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
   zone.addEventListener("dragleave", () => zone.classList.remove("over"));
   zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); file.files = e.dataTransfer.files; });
@@ -646,7 +649,16 @@ async function viewUpload() {
         h("div", { class: "figure" }, h("b", {}, fmt(p.documents_processed)), h("span", {}, "Documents processed")),
         h("div", { class: "figure" }, h("b", {}, fmt(p.patient_records)), h("span", {}, "Patient records")),
         h("div", { class: "figure" }, h("b", {}, fmt(p.documents_linked_by_mrn)), h("span", {}, "Linked by record number")),
-        h("div", { class: "figure" + (p.documents_flagged_for_review ? " alert" : "") }, h("b", {}, fmt(p.documents_flagged_for_review)), h("span", {}, "Flagged for review"))),
+        h("div", { class: "figure" + (p.documents_flagged_for_review ? " alert" : "") }, h("b", {}, fmt(p.documents_flagged_for_review)), h("span", {}, "Flagged for review")),
+        h("div", { class: "figure" }, h("b", {}, fmt(p.documents_read_by_ocr)), h("span", {}, "Read by OCR")),
+        h("div", { class: "figure" + (p.documents_ocr_needs_check ? " alert" : "") }, h("b", {}, fmt(p.documents_ocr_needs_check)), h("span", {}, "OCR needs checking"))),
+      p.ocr_engine ? null : h("div", { class: "notice warn" }, "No OCR engine is installed on this server, so scanned PDFs are rejected with NEEDS_OCR. Install one with: pip install rapidocr-onnxruntime"),
+      p.ocr_documents.length ? band("Scanned documents", "OCR confidence is how sure the engine is about its characters, not that a number is right. Compare flagged values with the original.",
+        h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Document", "Pages", "Confidence", "Rotated pages", "Status", "What to check"].map((c) => h("th", {}, c)))),
+          h("tbody", {}, p.ocr_documents.map((d) => h("tr", {}, h("td", { class: "mono" }, d.document_id), h("td", {}, d.pages),
+            h("td", {}, Math.round((d.mean_confidence || 0) * 100) + "%"), h("td", {}, d.rotated_pages.length ? d.rotated_pages.join(", ") : "–"),
+            h("td", {}, h("span", { class: "chip " + (d.needs_check ? "bad" : "ok") }, d.needs_check ? "Needs checking" : "Read")),
+            h("td", {}, d.flags.length ? d.flags.map((f) => h("div", {}, (f.test ? f.test + ": " : "") + f.reason)) : (d.reasons.join("; ") || "–")))))))) : null,
       p.flagged_document_ids.length ? h("div", { class: "notice warn" }, "Check these documents by hand before using them: ", h("span", { class: "mono" }, p.flagged_document_ids.join(", "))) : null,
       band("Documents with a missing field", "Count of documents where the field was not found", hbars(miss, { limit: 10 })));
   };
@@ -673,10 +685,59 @@ async function viewUpload() {
     btn.disabled = false; btn.textContent = "Process documents";
   });
   shell("#/upload", [
-    pageHead("Upload and processing", "Documents are cleaned, de-identified, analysed and added to patient records. Originals are not stored by this page."),
+    pageHead("Upload and processing", "Documents are cleaned, de-identified, analysed and added to patient records. The original file is kept encrypted for administrators and clinicians."),
     band("Add documents", null, zone, h("div", { class: "gap-s" }), out),
     stats]);
   await renderStats();
+}
+
+
+// ---------------------------------------------------------------- radiology report explainer (admin, clinician)
+const STATUS_TEXT = { "reported": "Reported", "reported absent": "Reported as not present", "reported normal": "Reported as normal", "reported as possible": "Reported as possible", "reported as previous": "Reported as previous" };
+const STATUS_CHIP = { "reported": "warn", "reported absent": "ok", "reported normal": "ok", "reported as possible": "", "reported as previous": "" };
+
+async function viewRadiology() {
+  const out = h("div", {});
+  const file = h("input", { type: "file", accept: ".pdf,.txt", "aria-label": "Choose a radiology report" });
+  const btn = h("button", { class: "btn primary", type: "button" }, "Explain report");
+  const zone = h("div", { class: "dropzone" }, h("p", {}, "Choose the written report of an X-ray, MRI, CT or ultrasound (.pdf or .txt, one file). Scanned paper reports are read with OCR."),
+    h("div", { class: "gap-s" }), file, h("div", { class: "gap-s" }), btn);
+  btn.addEventListener("click", async () => {
+    if (!file.files.length) { put(out, h("div", { class: "notice bad" }, "Choose a file first.")); return; }
+    const fd = new FormData(); fd.append("file", file.files[0]);
+    btn.disabled = true; btn.textContent = "Reading…";
+    try {
+      const r = await (await api("/api/radiology/explain", { method: "POST", body: fd })).json();
+      put(out, ...renderExplanation(r));
+    } catch (ex) { put(out, h("div", { class: "notice bad" }, ex.message)); }
+    btn.disabled = false; btn.textContent = "Explain report";
+  });
+  shell("#/radiology", [
+    pageHead("Report explainer", "Upload a written radiology report and get its medical words explained in plain language. Nothing is stored."),
+    h("div", { class: "notice" }, "This explains the words in a report. It does not look at scan images and is not a diagnosis."),
+    band("Choose a report", null, zone, h("div", { class: "gap-s" }), out)]);
+}
+
+function renderExplanation(r) {
+  const limits = h("div", { class: "notice" }, r.limits.map((x) => h("div", {}, x)));
+  if (!r.is_radiology_report) return [h("div", { class: "notice warn" }, r.message), limits];
+  const parts = [];
+  parts.push(h("div", { class: "pagehead" }, h("div", { class: "ptitle" }, h("h2", {}, "Report summary"),
+    h("div", {}, (r.modality.length ? r.modality : ["Scan type not stated"]).map((x) => h("span", { class: "chip" }, x)),
+      r.body_region.map((x) => h("span", { class: "chip" }, cap(x)))))));
+  if (r.source.read_by_ocr) parts.push(h("div", { class: "notice warn" }, r.source.note));
+  if (r.urgent_words.length) parts.push(h("div", { class: "notice bad" }, `The report itself uses urgent wording (${r.urgent_words.join(", ")}). Speak to the treating doctor promptly.`));
+  if (r.sections.impression) parts.push(band("Impression, as written", "The radiologist's own conclusion, with identifiers removed", h("p", {}, r.sections.impression)));
+  parts.push(band("Medical words explained", "What each word means in general. Whether it applies to this patient is the doctor's decision.",
+    r.findings_explained.length ? h("div", { class: "tablewrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, ["Word in the report", "What the report says", "What the word means", "In the report"].map((c) => h("th", {}, c)))),
+      h("tbody", {}, r.findings_explained.map((f) => h("tr", {}, h("td", {}, h("b", {}, f.term)),
+        h("td", {}, h("span", { class: "chip " + (STATUS_CHIP[f.status] || "") }, STATUS_TEXT[f.status] || f.status)),
+        h("td", {}, f.meaning), h("td", { class: "muted small" }, f.sentence)))))) : h("p", { class: "empty" }, "No words from the glossary were found, so nothing is explained. This does not mean the report is normal; read it with the doctor.")));
+  if (r.normal_statements.length) parts.push(band("Statements of normal findings", "Written in the report", h("ul", {}, r.normal_statements.map((x) => h("li", {}, x)))));
+  if (r.report_advice.length) parts.push(band("What the report recommends", "Repeated from the report, not added by this tool", h("ul", {}, r.report_advice.map((x) => h("li", {}, x)))));
+  parts.push(limits);
+  return parts;
 }
 
 // ---------------------------------------------------------------- audit (admin)
@@ -712,6 +773,7 @@ async function route() {
     else if (hash.startsWith("#/progress/") && can("progress")) await viewProgress(decodeURIComponent(hash.slice(11)));
     else if (hash === "#/progress" && can("progress")) await viewProgressList();
     else if (hash === "#/upload" && can("upload")) await viewUpload();
+    else if (hash === "#/radiology" && can("radiology")) await viewRadiology();
     else if (hash === "#/audit" && can("audit")) await viewAudit();
     else if (hash === "#/overview" || !NAV.some((n) => n.hash === hash)) await viewOverview();
     else { location.hash = "#/overview"; return; }

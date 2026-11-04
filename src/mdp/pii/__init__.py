@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from .anonymizer import DATE_POLICIES, anonymize, shift_offset_days
-from .detector import Detector, Finding, build_analyzer
+from .detector import Detector, Finding, build_analyzer, model_name
 from .residual import ResidualReport, check_residual
 
 __all__ = ["Deidentifier", "DeidResult", "Finding", "Detector", "build_analyzer",
@@ -41,6 +41,9 @@ class DeidResult:
         }
 
 
+_ANALYZERS: dict = {}
+
+
 class Deidentifier:
     def __init__(self, *, model: str | None = None, date_policy: str = "redact",
                  score_threshold: float = 0.4, ner_hints: bool = True,
@@ -50,7 +53,11 @@ class Deidentifier:
         self.date_policy = date_policy
         self.key = key
         self.ner_hints = ner_hints
-        analyzer = build_analyzer(model)
+        # the analyzer holds a large language model; one process shares one copy
+        key_ = model or model_name()
+        analyzer = _ANALYZERS.get(key_)
+        if analyzer is None:
+            analyzer = _ANALYZERS[key_] = build_analyzer(model)
         self.detector = Detector(analyzer, score_threshold=score_threshold)
 
     def run(self, text: str, *, shift_seed=None) -> DeidResult:

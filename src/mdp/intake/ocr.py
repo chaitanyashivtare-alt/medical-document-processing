@@ -146,8 +146,16 @@ def _tidy(text: str) -> str:
 
 def _flipped(text: str) -> bool:
     """Upright text but the page order is reversed: the title is at the bottom."""
-    lines = text.splitlines()
-    return _heading_bonus("\n".join(lines[-3:])) > 0 and _heading_bonus("\n".join(lines[:3])) == 0
+    import re
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return False
+    if _heading_bonus("\n".join(lines[-3:])) > 0 and _heading_bonus("\n".join(lines[:3])) == 0:
+        return True
+    # a continuation page has no title, but a section label ("Laboratory Results (continued):")
+    # is never the LAST line of an upright page and often the first
+    bare = re.compile(r"^[A-Za-z][A-Za-z ()/-]{3,45}:$")
+    return bool(bare.match(lines[-1])) and not bare.match(lines[0])
 
 
 def _read_page(img, engine: str) -> tuple[str, float, int]:
@@ -160,7 +168,7 @@ def _read_page(img, engine: str) -> tuple[str, float, int]:
     if conf >= 0.80 and len(text.split()) >= 8 and not flipped:
         return _tidy(text), conf, 0
     margin = 0.0 if flipped else 0.05
-    best, best_score = (text, conf, 0), conf + _heading_bonus(text)
+    best, best_score = (text, conf, 0), conf + _heading_bonus(text) - (0.15 if flipped else 0.0)
     for deg in (90, 180, 270):
         t, c = reader(img.rotate(-deg, expand=True))
         score = c + _heading_bonus(t)

@@ -117,6 +117,9 @@ def _timeline(rec: dict) -> dict | None:
         v = by_doc.get(r["document_id"])
         if v is None or r["value"] is None:
             continue
+        if r.get("check"):          # a doubtful OCR reading must not drive a trend or a label
+            v["labs_left_out"] = v.get("labs_left_out", 0) + 1
+            continue
         s = series.setdefault(r["test"], {"test": r["test"], "unit": r.get("unit"),
                                           "range": r.get("reference_range"), "points": []})
         s["points"].append({"n": v["n"], "day": v["day"], "value": r["value"]})

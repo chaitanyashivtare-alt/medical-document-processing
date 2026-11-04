@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..analytics import ANALYST_ID_RE
+from ..intake.errors import IntakeError
 from .audit import AuditLog
 from .security import LoginThrottle, hash_password, make_token, read_token, verify_password
 from .service import Settings, Workspace
@@ -36,8 +37,8 @@ PATIENT_ROLES = ("admin", "clinician")
 ALL_ROLES = ("admin", "clinician", "analyst")
 CAPABILITIES = {
     "admin": ["analytics", "progress", "patients", "export_aggregates", "export_patient_level", "upload", "processing", "audit",
-              "identities", "documents"],
-    "clinician": ["analytics", "progress", "patients", "export_aggregates", "export_patient_level", "documents"],
+              "identities", "documents", "radiology"],
+    "clinician": ["analytics", "progress", "patients", "export_aggregates", "export_patient_level", "documents", "radiology"],
     "analyst": ["analytics", "progress", "export_aggregates"],
 }
 
@@ -235,6 +236,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, str(err))
         audit.write(user["username"], user["role"], "upload", None,
                     detail=f"processed={len(result['processed'])} failed={len(result['failed'])}")
+        return result
+
+    @app.post("/api/radiology/explain")
+    def radiology_explain(file: UploadFile = File(...), user: dict = Depends(require(*PATIENT_ROLES))):
+        raw = file.file.read(MAX_FILE_BYTES + 1)
+        try:
+            result = ws.explain_radiology(file.filename or "upload", raw)
+        except IntakeError as err:
+            audit.write(user["username"], user["role"], "explain_radiology", None, outcome="denied", detail=err.code.value)
+            msg = err.message
+            if err.code.value == "NEEDS_OCR":
+                msg = ("No readable text was found. If this is a picture of an X-ray or MRI rather than the "
+                       "written report, the image itself cannot be interpreted here. Upload the radiologist's "
+                       "written report (PDF or text).")
+            raise HTTPException(422, f"{err.code.value}: {msg}")
+        audit.write(user["username"], user["role"], "explain_radiology", None,
+                    detail=f"modality={','.join(result.get('modality', [])) or 'none'} read_by_ocr={result['source']['read_by_ocr']}")
         return result
 
     # ---------------- web UI ----------------
