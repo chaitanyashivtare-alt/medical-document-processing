@@ -103,7 +103,8 @@ def extract_batch(batch: IngestBatch, deid: Deidentifier, out_dir: str | Path, *
 
 
 def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
-                      key: str | None = None, vault=None, originals=None) -> list[dict]:
+                      key: str | None = None, vault=None, originals=None,
+                      deid_text_dir: str | Path | None = None) -> list[dict]:
     """De-identify + extract each document and store one item file per document.
 
     An item holds the pseudonymous patient ID, how it was derived, and the extraction
@@ -113,6 +114,9 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
     If `originals` (an OriginalStore) is given, the original file is kept there, encrypted, for
     administrators and clinicians. If `vault` (an IdentityVault) is given, the care-team names written in the ORIGINAL
     text are saved there, in a separate admin-only file. They never enter the items.
+
+    If `deid_text_dir` is given, the DE-IDENTIFIED text of each document is also written there (one file per
+    document) for the cited question-answering index. Raw text is never written.
     """
     from .extraction import ClinicalExtractor
     from .extraction.ocr_review import review_ocr
@@ -144,6 +148,9 @@ def process_documents(documents, deid: Deidentifier, items_dir: str | Path, *,
                 "source_type": doc.source_type, "extraction": rec, "privacy": rec["privacy"],
                 "ocr": ocr}
         links[doc.document_id] = link.patient_id
+        if deid_text_dir is not None:
+            Path(deid_text_dir).mkdir(parents=True, exist_ok=True)
+            (Path(deid_text_dir) / f"{doc.document_id}.txt").write_text(res.text, encoding="utf-8", newline="\n")
         (items_path / f"{doc.document_id}.json").write_text(
             json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
         items.append(item)

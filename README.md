@@ -42,7 +42,7 @@ python -m spacy download en_core_web_lg
 python -m pytest -q
 ```
 
-Expected: `179 passed` (OCR tests are skipped if no OCR engine is installed). Without the spaCy model the Stage 2 tests are skipped
+Expected: `215 passed` (OCR tests are skipped if no OCR engine is installed). Without the spaCy model the Stage 2 tests are skipped
 instead of failing. If `pip install` fails on spaCy or Presidio under Python 3.13,
 recreate the environment with Python 3.12: `py -3.12 -m venv .venv`.
 
@@ -106,6 +106,15 @@ Look at a result: open any file in `data\output\anonymized\` in VS Code, and
 Stock Presidio misses patient IDs, hospital names, cities and street addresses, and
 removes clinical terms such as "CT" and "Chest X-ray". Hand-written cases in other
 formats (`tests/data/`): 38 of 39 identifiers removed on the first untuned run.
+
+## Advanced evaluation, learned model and cited Q&A
+
+The 100% above is on easy self-made data. A harder benchmark with unseen note formats, unseen names, OCR noise and
+Indian identifiers gives, on 300 held-out documents: stock Presidio 62.5% recall, the rules 68.0%, a CRF model
+74.7%, and rules + CRF 87.4% (zero-leak documents 3% / 10% / 37% / 44%). Still not safe to use alone. A cited,
+abstaining question-answering layer over the de-identified notes is also included (`POST /api/ask`, admin and
+clinician). Full tables, caveats and what I did **not** run (pretrained BERT, Ollama, real data):
+[docs/ADVANCED_EVALUATION.md](docs/ADVANCED_EVALUATION.md).
 
 ## How de-identification works
 
@@ -223,6 +232,9 @@ src/mdp/analytics/   aggregation, small-count suppression, CSV/JSON/Excel export
 src/mdp/records/     pseudonymous patient IDs, per-patient record builder
 src/mdp/extraction/  sections, negation context, medications, labs, extractor
 src/mdp/lexicons/    clinical term lists (allow-list and extraction)
+src/mdp/evaluation/  harder synthetic benchmark, span metrics, bootstrap CIs, error analysis
+src/mdp/ml/          CRF and transformer de-identifiers, rules+ML hybrid
+src/mdp/rag/         chunking, retrieval, cite-or-abstain answering, evaluation
 src/mdp/ingestion.py intake + cleaning, per-file error isolation
 src/mdp/pipeline.py  batch anonymization
 src/mdp/cli.py       command line (ingest, anonymize, extract, records, analytics, init-env)

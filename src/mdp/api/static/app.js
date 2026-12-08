@@ -509,6 +509,32 @@ async function viewPatient(id) {
       ] : h("p", { class: "empty" }, "No names are stored for this patient. Documents processed before this feature need the records step run again.")));
     } catch (ex) { if (ex.message !== "signed-out") put(careBox, h("div", { class: "notice bad" }, ex.message)); }
   };
+  const askBox = h("div", {});
+  const fillAsk = () => {
+    const box = h("input", { type: "text", maxlength: "300", class: "askinput", "aria-label": "Question about this patient's records",
+      placeholder: "e.g. What was the HbA1c at the visit on 2026-03-02?" });
+    const go = h("button", { class: "btn primary", type: "button" }, "Ask");
+    const out = h("div", { "aria-live": "polite" });
+    const run = async () => {
+      const q = box.value.trim();
+      if (q.length < 3) return;
+      go.disabled = true; go.textContent = "Searching…";
+      try {
+        const r = await (await api("/api/ask", { json: { patient_id: id, question: q } })).json();
+        put(out, h("div", { class: "notice " + (r.abstained ? "warn" : "") }, r.answer),
+          ...(r.citations || []).map((c) => h("details", { class: "cite" },
+            h("summary", {}, `[${c.source}] ${c.doc_id} · ${c.section}${c.date ? " · " + c.date : ""}`), h("pre", { class: "origtext" }, c.quote))),
+          r.abstained && r.reason ? h("p", { class: "muted small" }, "Why: " + r.reason) : null);
+      } catch (ex) { if (ex.message !== "signed-out") put(out, h("div", { class: "notice bad" }, ex.message)); }
+      go.disabled = false; go.textContent = "Ask";
+    };
+    go.addEventListener("click", run);
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+    put(askBox, band("Ask these records", "Answers are copied from this patient's de-identified notes and show their source. If the notes don't say, it says so.",
+      h("div", { class: "askrow" }, box, go), out,
+      h("p", { class: "muted small" }, "Not medical advice. Don't type names or identifiers.")));
+  };
+  if (can("ask")) fillAsk();
   shell("#/patients", [
     h("a", { class: "backlink", href: "#/patients" }, "← All patients"),
     h("div", { class: "pagehead" },
@@ -521,6 +547,7 @@ async function viewPatient(id) {
     ...quality,
     can("identities") && careBox,
     can("documents") && docsBox,
+    can("ask") && askBox,
     band("Summary", null, h("dl", { class: "facts" },
       h("div", {}, h("dt", {}, "Diagnoses stated"), h("dd", {}, s.diagnoses.length)),
       h("div", {}, h("dt", {}, "Medications"), h("dd", {}, s.medication_count)),

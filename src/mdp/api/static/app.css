@@ -260,3 +260,8 @@ a.btn { text-decoration: none; display: inline-block; }
 .card { background: var(--surface); border: 1px solid #dfe6ee; border-radius: var(--radius); padding: 12px 14px; }
 .card h3 { margin: 0 0 2px; font-size: 1rem; }
 td .chip { margin: 1px 4px 1px 0; }
+
+.askrow { display: flex; gap: 8px; margin-bottom: 10px; }
+.askinput { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #c9d3df; border-radius: 6px; font: inherit; }
+details.cite { margin: 6px 0; }
+details.cite summary { cursor: pointer; font-size: 0.85rem; color: var(--muted, #5b6b7c); }

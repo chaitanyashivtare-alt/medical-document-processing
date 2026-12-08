@@ -41,6 +41,8 @@ class Settings:
     def vault_file(self) -> Path: return self.data_dir / "identity_vault.json"
     @property
     def originals_dir(self) -> Path: return self.data_dir / "originals"
+    @property
+    def deid_text_dir(self) -> Path: return self.data_dir / "deid_text"
 
 
 class Workspace:
@@ -49,6 +51,7 @@ class Workspace:
         self._cache: tuple | None = None
         self._records: list[dict] = []
         self._deid = None
+        self._rag: tuple | None = None
         self._lock = threading.Lock()
         self.vault = IdentityVault(settings.vault_file)
         self.store = OriginalStore(settings.originals_dir, settings.secret)
@@ -167,6 +170,31 @@ class Workspace:
         return Path(paths[key]), media
 
     # ---------------- writing ----------------
+    def ask(self, patient_id: str, question: str) -> dict:
+        """Cited answer from this patient's DE-IDENTIFIED notes, or an explicit abstention."""
+        from ..rag import RagIndex, answer_question
+        if self.patient(patient_id) is None:
+            raise KeyError(patient_id)
+        # people must not type names or identifiers into the question box; dates in the notes' own (shifted) form are fine
+        leaks = [f.entity for f in self._deidentifier().run(question).findings
+                 if f.entity not in ("DATE", "DATE_OF_BIRTH", "AGE_90_PLUS")]
+        if leaks:
+            return {"answer": "Please don't type names or identifiers. Ask about the pseudonymous record, e.g. "
+                              "\"What was the HbA1c at the visit on 2026-03-02?\"",
+                    "abstained": True, "reason": "question contained identifiers", "citations": [], "retrieved": []}
+        items = sorted(self.s.items_dir.glob("DOC-*.json")) if self.s.items_dir.is_dir() else []
+        texts = sorted(self.s.deid_text_dir.glob("DOC-*.txt")) if self.s.deid_text_dir.is_dir() else []
+        sig = tuple((f.name, f.stat().st_mtime_ns) for f in items + texts)
+        if self._rag is None or self._rag[0] != sig:
+            self._rag = (sig, RagIndex.from_directory(self.s.items_dir, self.s.deid_text_dir) if items and texts else None)
+        index = self._rag[1]
+        if index is None or not index.chunks:
+            return {"answer": "No de-identified text is indexed yet. Upload the documents again so their de-identified text is kept for search.",
+                    "abstained": True, "reason": "no index", "citations": [], "retrieved": []}
+        a = answer_question(index, question, patient_id)
+        return {"answer": a.text, "abstained": a.abstained, "reason": a.reason, "citations": a.citations,
+                "retrieved": a.retrieved, "coverage": round(a.coverage, 2)}
+
     def _deidentifier(self):
         if self._deid is None:
             from ..pii import Deidentifier
@@ -222,7 +250,8 @@ class Workspace:
         if accepted:
             with self._lock:
                 items = process_documents(accepted, self._deidentifier(), self.s.items_dir, key=self.s.secret,
-                                  vault=self.vault, originals=self.store)
+                                  vault=self.vault, originals=self.store,
+                                  deid_text_dir=self.s.deid_text_dir)
                 rebuild_patients(self.s.items_dir, self.s.patients_dir)
             processed = [{"document_id": it["document_id"], "patient_id": it["patient_id"],
                           "linked_by": it["linked_by"], "residual_check": it["privacy"]["residual_check"],

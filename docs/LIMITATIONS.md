@@ -177,3 +177,16 @@ the same patient unless an exact record-number match says so.
   but it needs an LLM, which this project avoids for privacy and cost.
 - Only administrators and clinicians can use it. There is no patient login. The report is
   de-identified before it is explained, nothing is stored, and each use is audited without text.
+
+## Learned models and cited Q&A (see ADVANCED_EVALUATION.md)
+
+- The harder benchmark is still synthetic and still written by one person. It exposes the rules' weaknesses (68% recall on
+  unseen formats) but is not real-world evidence. The best hybrid leaves at least one identifier in 56% of shifted documents.
+- The learned models are **not wired into the production pipeline**: `Deidentifier` still uses Presidio + spaCy + the
+  rules. The CRF and the hybrid exist as evaluated components (`mdp.ml`). Model files are Python pickles: only load ones you
+  trained yourself.
+- Pretrained transformers, an Ollama answerer and dense retrieval have code but were not run in development.
+- Question answering copies text from de-identified notes; it is not clinical advice. Its abstention gate refuses valid
+  questions that use different words from the notes (paraphrases, typos). De-identified text is stored on disk for
+  search; if de-identification misses an identifier, that identifier is searchable. Documents whose residual check was not
+  clean are not indexed.

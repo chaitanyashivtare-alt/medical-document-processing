@@ -37,10 +37,15 @@ PATIENT_ROLES = ("admin", "clinician")
 ALL_ROLES = ("admin", "clinician", "analyst")
 CAPABILITIES = {
     "admin": ["analytics", "progress", "patients", "export_aggregates", "export_patient_level", "upload", "processing", "audit",
-              "identities", "documents", "radiology"],
-    "clinician": ["analytics", "progress", "patients", "export_aggregates", "export_patient_level", "documents", "radiology"],
+              "identities", "documents", "radiology", "ask"],
+    "clinician": ["analytics", "progress", "patients", "export_aggregates", "export_patient_level", "documents", "radiology", "ask"],
     "analyst": ["analytics", "progress", "export_aggregates"],
 }
+
+
+class AskBody(BaseModel):
+    patient_id: str
+    question: str
 
 
 class LoginBody(BaseModel):
@@ -237,6 +242,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         audit.write(user["username"], user["role"], "upload", None,
                     detail=f"processed={len(result['processed'])} failed={len(result['failed'])}")
         return result
+
+    @app.post("/api/ask")
+    def ask(body: AskBody, user: dict = Depends(require(*PATIENT_ROLES))):
+        q = body.question.strip()
+        if not 3 <= len(q) <= 300:
+            raise HTTPException(422, "Questions must be 3 to 300 characters.")
+        try:
+            out = ws.ask(body.patient_id, q)
+        except KeyError:
+            raise HTTPException(404, "No such patient record.")
+        # the question itself is never written to the log (it may contain whatever the user typed)
+        audit.write(user["username"], user["role"], "ask_records", body.patient_id,
+                    detail=f"query_length={len(q)} abstained={out['abstained']} citations={len(out['citations'])}")
+        return out
 
     @app.post("/api/radiology/explain")
     def radiology_explain(file: UploadFile = File(...), user: dict = Depends(require(*PATIENT_ROLES))):
