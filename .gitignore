@@ -22,3 +22,6 @@ derby.log
 .DS_Store
 .vscode/
 .idea/
+
+# trained models (pickles execute code on load)
+models/
