@@ -129,7 +129,8 @@ measures this question style only.
 ## 4. Reproduce
 
 ```
-pip install -r requirements.txt          # includes scikit-learn and sklearn-crfsuite
+pip install -r requirements.txt          # includes scikit-learn (benchmark, cited Q&A)
+pip install -r requirements-ml.txt       # adds sklearn-crfsuite (CRF experiments)
 python scripts/evaluate_systems.py       # benchmark: Presidio, rules (writes data/output/eval/*.json)
 python scripts/train_deid.py --cv --ablate --compare --threshold 0.1
 python scripts/finetune_transformer.py --tiny

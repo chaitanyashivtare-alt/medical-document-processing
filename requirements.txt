@@ -15,7 +15,7 @@ cryptography>=42
 Pillow>=10
 numpy>=1.26
 scikit-learn>=1.4
-sklearn-crfsuite>=0.5   # CRF de-identifier (mdp.ml)
+# CRF de-identifier (mdp.ml): optional, see requirements-ml.txt
 # Optional: torch + transformers + tokenizers (transformer de-identifier, tests skip without them)
 # Optional, for scanned PDFs:  pip install rapidocr-onnxruntime   (or Tesseract + pytesseract)
 # spaCy language model (installed separately, ~400 MB):

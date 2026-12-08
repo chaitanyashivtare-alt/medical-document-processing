@@ -1,0 +1,6 @@
+-r requirements.txt
+# Optional: learned de-identifier experiments (scripts/train_deid.py). On Windows, sklearn-crfsuite builds
+# python-crfsuite; if no wheel is available it needs "Microsoft C++ Build Tools".
+sklearn-crfsuite>=0.5
+# Optional, only for scripts/finetune_transformer.py (large downloads):
+#   pip install torch transformers tokenizers

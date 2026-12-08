@@ -1,5 +1,7 @@
 import pytest
 
+pytest.importorskip("sklearn_crfsuite")
+
 from mdp.evaluation import generate_corpus
 from mdp.evaluation.metrics import Pred, evaluate_system
 from mdp.ml.crf import CRFDeidentifier
