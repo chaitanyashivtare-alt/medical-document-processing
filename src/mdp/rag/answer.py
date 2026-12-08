@@ -70,8 +70,8 @@ def verify_answer(text: str, sources: dict[str, str], min_support: float = 0.7) 
 def extractive_answerer(question: str, hits: list) -> str:
     """Compose the answer from lines copied out of the retrieved chunks (cannot invent content)."""
     terms = key_terms(question)
-    out = []
-    for n, (chunk, _score) in enumerate(hits[:3], 1):
+    picks = []
+    for n, (chunk, _score) in enumerate(hits[:4], 1):
         sect_match = any(term_present(t, set(tokens(chunk.section))) for t in terms)
         lines = chunk.text.splitlines()
         if sect_match:
@@ -81,10 +81,17 @@ def extractive_answerer(question: str, hits: list) -> str:
             top = max((s for s, _ in scored), default=0.0)
             picked = [ln for s, ln in scored if s == top and s > 0][:3]
         if picked:
-            out.append(f"{'; '.join(p.rstrip('.') for p in picked)} [S{n}].")
-        if out and not sect_match:
-            break
-    return " ".join(out[:2])
+            picks.append((n, chunk, picked, sect_match))
+    if picks and not any(p[3] for p in picks):
+        picks = picks[:1]                  # a line-level match: the single best line is the answer
+    picks = sorted(picks[:3], key=lambda p: p[1].context_date or "")   # oldest visit first
+    dates = {c.context_date for _, c, _, _ in picks}
+    out = []
+    for n, chunk, picked, _ in picks:
+        body = "; ".join(p.rstrip(".") for p in picked)
+        # several visits matched (no date in the question): say which visit each line comes from
+        out.append(f"{'On ' + chunk.context_date + ': ' if len(dates) > 1 and chunk.context_date else ''}{body} [S{n}].")
+    return " ".join(out)
 
 
 def ollama_answerer(model: str = "llama3.1", url: str = "http://localhost:11434/api/generate",
@@ -125,7 +132,7 @@ def answer_question(index: RagIndex, question: str, patient_id: str, *, k: int =
     text = answerer(question, hits)
     if not text or text.strip().upper().startswith("INSUFFICIENT"):
         return Answer(ABSTAIN_TEXT, True, "answerer found nothing to cite", retrieved=retrieved, coverage=best)
-    sources = {f"S{i}": c.text for i, (c, _) in enumerate(hits, 1)}
+    sources = {f"S{i}": f"{c.context_date or ''} {c.text}" for i, (c, _) in enumerate(hits, 1)}
     ok, why = verify_answer(text, sources)
     if not ok:
         return Answer(ABSTAIN_TEXT, True, f"failed faithfulness check: {why}", retrieved=retrieved, coverage=best)

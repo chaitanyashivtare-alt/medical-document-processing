@@ -101,24 +101,29 @@ with the source shown, or an explicit "I can't find that".
 * API `POST /api/ask` (admin, clinician). Questions containing names or identifiers are refused; the question text is
   never written to the audit log (only its length and whether the answer was abstained).
 
-Evaluation (`python scripts/evaluate_rag.py`): 72 synthetic notes, 12 patients, 452 questions (lab values at a dated
-visit, "latest" values, diagnosis, medications, lab names paraphrased, and 72 unanswerable questions). Gold answers come
-from the planted ground truth. Question templates are mine, so this measures this question style only.
+Evaluation (`python scripts/evaluate_rag.py`): 72 synthetic notes, 12 patients, 464 questions: 392 answerable
+(lab value at a dated visit, "latest" lab, current medications, medications and diagnosis at a visit, lab names
+paraphrased) and 72 unanswerable. Gold answers come from the planted ground truth. Question templates are mine, so this
+measures this question style only.
 
 | Retrieval | Typos in question | Recall@4 | Answered correctly | Cited the right visit | Answered an unanswerable question | Wrongly abstained |
 |---|---|---|---|---|---|---|
-| BM25 | no | 99.5% | 83.9% | 83.9% | 0.0% | 16.1% |
-| TF-IDF (chars) | no | 97.6% | 83.7% | 83.7% | 0.0% | 16.3% |
-| Fused | no | 98.4% | 83.9% | 83.9% | 0.0% | 16.1% |
-| Fused | yes | 92.1% | 64.7% | 64.7% | 0.0% | 31.6% |
-| Fused, **no abstention gate** | no | 98.4% | 89.7% | 89.7% | **5.6%** | 3.7% |
+| BM25 | no | 94.1% | 84.9% | 84.9% | 0.0% | 15.1% |
+| TF-IDF (chars) | no | 100% | 84.9% | 84.9% | 0.0% | 15.1% |
+| Fused | no | 100% | 84.9% | 84.9% | 0.0% | 15.1% |
+| BM25 | yes | 56.4% | 48.5% | 48.0% | 0.0% | 49.7% |
+| Fused | yes | 95.2% | 69.6% | 69.4% | 0.0% | 28.3% |
+| Fused, **no abstention gate** | no | 100% | 91.3% | 91.3% | **15.3%** [8.3, 25.0] | 2.3% |
 
-* The gate removes the unsupported answers (5.6% to 0 of 72; with 0 observed in 72, the 95% upper bound is about 4%),
-  at the price of refusing more valid questions.
-* By kind, clean questions: diagnosis, lab at a date and "latest" lab 100%; medications 97%;
-  **paraphrased lab names ("glycated haemoglobin" for HbA1c) only 13%**. The right chunk is retrieved (94%) but the gate
+* The abstention gate takes unsupported answers on unanswerable questions from 15.3% to 0 of 72 (with 0 observed in 72,
+  the 95% upper bound is about 4%), at the price of refusing more valid questions (2.3% to 15.1%).
+* By kind, clean questions: diagnosis, lab at a date, "latest" lab, medications and current medications all 100%;
+  **paraphrased lab names ("glycated haemoglobin" for HbA1c) only 13%**. The right chunk is retrieved but the gate
   refuses because the words differ. A synonym list or dense embeddings would address it; not done.
-* Typos hurt: retrieval stays high but the key-term check and the "latest" keyword miss misspelled words.
+* Typos hurt: lexical BM25 collapses (56% recall), character n-grams hold up (95%), but the key-term check and the
+  "latest" keyword still miss misspelled words, so many valid questions are refused.
+* An earlier version of the retrieval scored generic words ("patient", "taking") and failed on undated questions such
+  as "Which medications is the patient taking?"; the web UI test caught it. It now scores content words only.
 * Dense embeddings (`sentence-transformers`) are supported by the index interface but were **not run**.
 
 ## 4. Reproduce

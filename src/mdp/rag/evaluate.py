@@ -91,6 +91,9 @@ def build_world(patients: int = 12, visits: int = 6, seed: int = 11, workdir: Pa
             if lab in PARAPHRASE and rng.random() < 0.5:
                 qs.append({"kind": "paraphrase_lab", "patient_id": it["patient_id"], "doc_id": it["document_id"], "answerable": True,
                            "question": f"What was the {PARAPHRASE[lab]} on {date}?", "gold": [str(val)]})
+        if last:
+            qs.append({"kind": "current_meds", "patient_id": it["patient_id"], "doc_id": it["document_id"], "answerable": True,
+                       "question": "What medications is the patient currently taking?", "gold": [m for m in tv["medications"]]})
         qs.append({"kind": "meds", "patient_id": it["patient_id"], "doc_id": it["document_id"], "answerable": True,
                    "question": f"Which medications was the patient on at the visit on {date}?",
                    "gold": [m for m in tv["medications"]]})

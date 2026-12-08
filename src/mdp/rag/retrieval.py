@@ -63,7 +63,15 @@ def term_present(term: str, have: set[str]) -> bool:
                and (_within_one_edit(term, h) or h.startswith(term[:5]) or term.startswith(h[:5])) for h in have)
 
 
-LATEST = re.compile(r"\b(latest|most recent|newest|last)\b", re.I)
+LATEST = re.compile(r"\b(latest|most recent|newest|last|current|currently|now)\b", re.I)
+_TIME_WORDS = ("latest", "recent", "newest", "last", "current", "currently", "now")
+
+
+def content_query(question: str) -> str:
+    """The question without generic words and dates: what retrieval should score against."""
+    q = re.sub(r"\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{2}-\d{2}", " ", question.lower())
+    words = [w for w in _WORD.findall(q) if w not in GENERIC and w not in _TIME_WORDS]
+    return " ".join(words) or question
 
 
 def key_terms(question: str) -> list[str]:
@@ -71,7 +79,7 @@ def key_terms(question: str) -> list[str]:
     q = re.sub(r"\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{4}-\d{2}-\d{2}", " ", question.lower())
     out = []
     for t in _WORD.findall(q):
-        if t in GENERIC or t in ("latest", "recent", "newest", "last"):
+        if t in GENERIC or t in _TIME_WORDS:
             continue
         out.append(stem(t))
     return list(dict.fromkeys(out))
@@ -154,12 +162,13 @@ class RagIndex:
             idx = same or idx
         if not idx:
             return []
-        q = tokens(question)
+        cq = content_query(question)
+        q = tokens(cq)
         parts = []
         if self.mode in ("bm25", "fused", "fused_dense"):
             parts.append(self.bm25.scores(q)[idx])
         if self.mode in ("tfidf", "fused", "fused_dense"):
-            sims = (self.mat[idx] @ self.vec.transform([question]).T).toarray().ravel()
+            sims = (self.mat[idx] @ self.vec.transform([cq]).T).toarray().ravel()
             parts.append(sims)
         if self.mode in ("dense", "fused_dense"):
             if self.dense is None:

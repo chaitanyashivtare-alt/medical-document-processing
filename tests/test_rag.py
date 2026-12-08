@@ -200,3 +200,16 @@ def test_unknown_patient_and_bad_question(env):
     c = login(env, "clinician")
     assert c.post("/api/ask", json={"patient_id": "PT-DOESNOTEXIST", "question": "anything here"}, headers=H).status_code == 404
     assert c.post("/api/ask", json={"patient_id": env[2], "question": "x" * 301}, headers=H).status_code == 422
+
+
+def test_undated_question_finds_the_section_not_the_header(index):
+    a = answer_question(index, "Which medications is the patient taking?", "PT-1")
+    assert not a.abstained and "Metformin" in a.text
+    assert all(c["section"] == "Medications" for c in a.citations)
+    # two visits matched, so each line says which visit it comes from
+    assert "On 2026-02-04" in a.text and "On 2026-03-08" in a.text
+
+
+def test_current_question_means_latest_visit(index):
+    a = answer_question(index, "What medications is the patient currently taking?", "PT-1")
+    assert "Glimepiride" in a.text and "On " not in a.text

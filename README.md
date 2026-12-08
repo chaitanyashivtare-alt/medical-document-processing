@@ -42,7 +42,7 @@ python -m spacy download en_core_web_lg
 python -m pytest -q
 ```
 
-Expected: `215 passed` (OCR tests are skipped if no OCR engine is installed). Without the spaCy model the Stage 2 tests are skipped
+Expected: `217 passed` (OCR tests are skipped if no OCR engine is installed). Without the spaCy model the Stage 2 tests are skipped
 instead of failing. If `pip install` fails on spaCy or Presidio under Python 3.13,
 recreate the environment with Python 3.12: `py -3.12 -m venv .venv`.
 
